@@ -210,7 +210,11 @@ This fork targets **Android 8–12+ (`compat` build only)** compiled on **GitHub
   - Returned early in `ColliderOverlay` when no collider effect exists before reading `state.sampleMs` (stops 30 Hz list allocations during playback).
 - **Cumulative:** `_PATCH_FOR_GITHUB_V10.zip` includes all Build v5 + v6 + v7 + v8 + v9 + v10 changes (`21` files).
 
-### Build v11 Updates (Project Import Hang Fixes)
+### Build v11 Updates (Project Import Hang & Proxy Toggle Fixes)
+- **`shared/kotlin/app/absentmotion/media/VideoProxies.kt` & `android/src/main/kotlin/app/absentmotion/media/VideoLibrary.kt`:**
+  - In `VideoProxies.request()` and `create()`, saved `app = context.applicationContext` and queued `interrupted += uri` when `paused == true` instead of silently dropping requests during `hold()` / thumbnail capture.
+  - Guarded `proxiesFor` / `proxySettings` latching in `VideoLibrary` with `!VideoProxies.paused`.
+  - Observed `VideoProxies.revision.drop(1)` in `VideoLibrary.init` to trigger `requests.trySend(it)` when a proxy finishes, clears, or settings change while paused on the timeline.
 - **`shared/kotlin/app/absentmotion/library/Importer.kt`:**
   - Cached small `.xml` and `effects/*.json` entries during Pass 1 (capped at `4 MiB` RAM for XML via `MaxRawXmlCache` and `AddedEffectBundleLimit` for effects, falling back to Pass 2 on duplicate entry names or if exceeded) so `.amproj` / `.absproj` packages are no longer decompressed a second time just to read scene XMLs.
   - Reused `parsedRoots` from the move loop instead of calling `check(scenes[i], ours)` (full XML re-parse) twice per scene.
@@ -219,7 +223,8 @@ This fork targets **Android 8–12+ (`compat` build only)** compiled on **GitHub
   - Added `@Volatile private var googleCache` in-memory cache (`GoogleFonts.MAX_AGE`), marked `googleListFailed` `@Volatile`, and added `cachedGoogleFonts()` (keeping zero-arg `googleFonts()` signature unchanged for `FontBrowser.kt`'s `library::googleFonts` reference).
 - **`android/src/main/kotlin/app/absentmotion/MainActivity.kt`:**
   - For normal file/home imports (`!fromLink && !quiet`), moved post-import `fetchMissing()` (font downloads) and `saveThumbnail()` (`stillPng()` exact video decode, skipped if the user already opened an editor) into `lifecycleScope.launch(Dispatchers.IO)` (updating `projectsChanged++` on `Dispatchers.Main`) so import completes immediately after the project is saved. Kept `fromLink` and `quiet` synchronous.
-- **Cumulative:** `_PATCH_FOR_GITHUB_V11.zip` includes all Build v5–v11 changes (`24` files).
+- **`android/src/test/kotlin/app/absentmotion/library/ImporterTest.kt`:** Updated `opened` expectation from `4` (`1` peek + `3` passes) to `3` (`1` peek + `2` passes) to match the eliminated Pass 2 decompression.
+- **Cumulative:** `_PATCH_FOR_GITHUB_V11.zip` includes all Build v5–v11 changes (`25` files).
 
 ### Planned Next (One Step at a Time)
 1. **Cloud build verification:** Push `_PATCH_FOR_GITHUB_V11.zip` to GitHub repository `Alight_Motion_Stable` and run GitHub Actions (`compat-apk` + `verify`).

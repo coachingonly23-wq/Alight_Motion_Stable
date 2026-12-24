@@ -196,7 +196,12 @@ object VideoProxies {
 
     internal fun request(context: Context, uri: String) {
         synchronized(stateLock) {
-            if (uri in settled || uri in removing || uri in copying || paused || !enabled(context) || !used(context) || (retryAt[uri] ?: 0L) - System.nanoTime() > 0) return
+            if (uri in settled || uri in removing || uri in copying || !enabled(context) || !used(context) || (retryAt[uri] ?: 0L) - System.nanoTime() > 0) return
+            if (paused) {
+                app = context.applicationContext
+                interrupted += uri
+                return
+            }
             enqueueLocked(context, uri)
         }
     }
@@ -211,7 +216,10 @@ object VideoProxies {
             if (uri in removing) return
             forced += uri
             making.update { if (uri in it) it else it + (uri to 0f) }
-            if (paused) interrupted += uri else enqueueLocked(context, uri)
+            if (paused) {
+                app = context.applicationContext
+                interrupted += uri
+            } else enqueueLocked(context, uri)
         }
     }
 

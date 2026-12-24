@@ -40,6 +40,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -143,9 +144,14 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
 
     init {
         scope.launch {
+            VideoProxies.revision.drop(1).collect {
+                if (!paused && !closed) latest?.let { requests.trySend(it) }
+            }
+        }
+        scope.launch {
             for (request in requests) lock.withLock {
                 if (paused || holds.held || request !== latest) return@withLock
-                if (proxiesFor !== request.scene.node || proxySettings != VideoProxies.settings.value) {
+                if (!VideoProxies.paused && (proxiesFor !== request.scene.node || proxySettings != VideoProxies.settings.value)) {
                     proxiesFor = request.scene.node
                     proxySettings = VideoProxies.settings.value
                     if (VideoProxies.used(context)) {

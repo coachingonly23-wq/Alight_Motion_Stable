@@ -521,8 +521,14 @@ File: android/src/main/kotlin/app/absentmotion/platform/AndroidPlatform.kt & sha
 Note: _PATCH_FOR_GITHUB_V10.zip is cumulative (all Build v5 + v6 + v7 + v8 + v9 + v10 files, 21 entries; can be applied directly over e4bf4f7ac, v6, v7, v8, or v9).
 
 ------------------------------------------------------------------------
-22. BUILD V11 UPDATES (PROJECT IMPORT HANG FIXES)
+22. BUILD V11 UPDATES (PROJECT IMPORT HANG & PROXY TOGGLE FIXES)
 ------------------------------------------------------------------------
+File: shared/kotlin/app/absentmotion/media/VideoProxies.kt
+- In request() and create(), saved app = context.applicationContext and added uri to interrupted when paused == true instead of silently dropping requests (so resume() starts queued proxies after hold()/capture finishes).
+
+File: android/src/main/kotlin/app/absentmotion/media/VideoLibrary.kt
+- Guarded proxiesFor / proxySettings latching with !VideoProxies.paused.
+- Collected VideoProxies.revision.drop(1) in init (imported kotlinx.coroutines.flow.drop) to re-send latest request when a proxy finishes or settings change while paused.
 File: shared/kotlin/app/absentmotion/library/Importer.kt
 - Cached .xml (except DOMDocument.xml) and effects/*.json entries in Pass 1 within MaxRawXmlCache (4 MiB) and AddedEffectBundleLimit, eliminating Pass 2 full-ZIP decompression for normal .amproj / .absproj packages (falls back to Pass 2 on duplicate entry names or if limits are exceeded). Cleared caches before Pass 3 and before fromFla().
 - Reused parsedRoots from the media move loop instead of calling check(scenes[i], ours) twice per scene.
@@ -535,7 +541,10 @@ File: shared/kotlin/app/absentmotion/fonts/FontLibrary.kt
 File: android/src/main/kotlin/app/absentmotion/MainActivity.kt
 - Extracted post-import fetchMissing() + saveThumbnail() into finishReports; for !fromLink && !quiet, launched it asynchronously on lifecycleScope.launch(Dispatchers.IO) (skipping thumbnail capture if editor != null, posting projectsChanged++ on Dispatchers.Main, and logging errors instead of swallowing CancellationException) so import returns immediately after save without interrupting an opened editor. Kept fromLink and quiet synchronous.
 
-Note: _PATCH_FOR_GITHUB_V11.zip is cumulative (all Build v5–v11 files, 24 entries; supersedes v10 and can be applied directly over e4bf4f7ac, v6, v7, v8, v9, or v10).
+File: android/src/test/kotlin/app/absentmotion/library/ImporterTest.kt
+- Updated opened assertion from 4 (1 header peek + 3 ZIP passes) to 3 (1 header peek + 2 ZIP passes) after eliminating Pass 2 decompression (all other 2900/2901 unit tests passed in CI).
+
+Note: _PATCH_FOR_GITHUB_V11.zip is cumulative (all Build v5–v11 files, 25 entries; supersedes v10 and can be applied directly over e4bf4f7ac, v6, v7, v8, v9, or v10).
 
 ------------------------------------------------------------------------
 23. DOCUMENTATION UPDATED

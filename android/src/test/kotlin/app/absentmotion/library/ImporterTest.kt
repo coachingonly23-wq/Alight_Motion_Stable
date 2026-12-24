@@ -268,7 +268,7 @@ class ImporterTest {
         val store = store()
         var opened = 0
         val reports = Importer(store).import { opened++; ByteArrayInputStream(bytes) }
-        assertEquals(4, opened)
+        assertEquals(3, opened)
         assertEquals(3, reports.map { it.id }.toSet().size)
         val files = reports.map { File(java.net.URI(saved(store, it).children.first { c -> c.name == "shape" }["fillImage"]!!)) }
         assertEquals(3, files.toSet().size)
