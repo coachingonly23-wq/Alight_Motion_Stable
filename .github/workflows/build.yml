@@ -111,7 +111,7 @@ jobs:
       - name: Check APK packaging
         run: |
           SIGN_FLAG="--unsigned"
-          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then SIGN_FLAG=""; fi
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then SIGN_FLAG="--any-signer"; fi
           if [ "${{ inputs.include_compat32 || false }}" = "true" ]; then
             python3 tools/apk_check.py $SIGN_FLAG android/build/outputs/apk/compat/release/*.apk android/build/outputs/apk/compat32/release/*.apk
           else
