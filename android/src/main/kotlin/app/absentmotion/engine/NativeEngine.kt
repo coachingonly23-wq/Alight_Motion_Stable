@@ -90,8 +90,8 @@ class NativeEngine(internal val backend: Backend) : AutoCloseable {
         nativeTrim(handle)
     }
 
-    val displayTiming: Boolean get() = org.json.JSONObject(info).optBoolean("displayTiming")
-    val openGl: Boolean get() = org.json.JSONObject(info).optString("backend") == "gl"
+    val displayTiming: Boolean = org.json.JSONObject(info).optBoolean("displayTiming")
+    val openGl: Boolean = org.json.JSONObject(info).optString("backend") == "gl"
 
     fun layerQuad(layerId: Long, timeMs: Double): FloatArray? = nativeLayerQuad(handle, layerId, timeMs)
 

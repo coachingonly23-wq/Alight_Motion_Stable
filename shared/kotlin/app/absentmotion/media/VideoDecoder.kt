@@ -76,7 +76,7 @@ internal fun openDecoder(format: MediaFormat, surface: android.view.Surface?): M
     throw last ?: ExportError(txt(R.string.media_error_no_decoder))
 }
 
-private const val MAX_IMAGES = 3
+private const val MAX_IMAGES = 4
 private const val DECODER_WAITS = 10
 private const val DECODER_WAIT_MS = 300L
 private const val BEHIND_BYTES = 32L shl 20
@@ -101,6 +101,7 @@ internal class VideoDecoder(private val context: Context, private val uri: Strin
     private var inputEnded = false
     private var outputEnded = false
     private var current: DecodedFrame? = null
+    private var previous: DecodedFrame? = null
     private var currentPts = Long.MIN_VALUE
     private val behind = ArrayDeque<Pair<Long, DecodedFrame>>()
     private var behindCount = 2
@@ -131,11 +132,13 @@ internal class VideoDecoder(private val context: Context, private val uri: Strin
             val width = format.getInteger(MediaFormat.KEY_WIDTH)
             val height = format.getInteger(MediaFormat.KEY_HEIGHT)
             behindCount = framesBehind(width, height)
-            frames = decodedFrames(width, height, MAX_IMAGES + behindCount)
             format.setInteger(MediaFormat.KEY_ROTATION, 0)
             hdr = format.requestSdr()
             soft = ffamp?.softFrames(context, uri)
-            if (soft == null) codec = systemOrFfamp({ openDecoder(format, frames!!.surface) }, ::rescued) { null }
+            if (soft == null) {
+                frames = decodedFrames(width, height, MAX_IMAGES + behindCount)
+                codec = systemOrFfamp({ openDecoder(format, frames!!.surface) }, ::rescued) { null }
+            }
         } catch (e: Exception) { close(); throw e }
     }
 
@@ -145,6 +148,12 @@ internal class VideoDecoder(private val context: Context, private val uri: Strin
         Log.w("AMVideo", "the system decoder failed on $uri, FFamp decodes it: $failed")
         runCatching { codec?.release() }
         codec = null
+        previous?.close(); previous = null
+        current?.close(); current = null
+        behind.forEach { it.second.close() }; behind.clear()
+        currentPts = Long.MIN_VALUE; positioned = false; skipped = false
+        runCatching { frames?.close() }
+        frames = null
         ffamp = readers
         soft = found
         return found
@@ -163,7 +172,8 @@ internal class VideoDecoder(private val context: Context, private val uri: Strin
 
     private fun takeBehind(pts: Long, shownAs: Long): DecodedFrame? {
         val image = behind.first { it.first == pts }.also { behind.remove(it) }.second
-        current?.close()
+        previous?.close()
+        previous = current
         current = image
         currentPts = shownAs
         positioned = false
@@ -265,6 +275,7 @@ internal class VideoDecoder(private val context: Context, private val uri: Strin
     }
 
     private fun show(decoder: MediaCodec, index: Int, pts: Long, wanted: Long, exact: Boolean): DecodedFrame? {
+        while (previous != null && behind.isNotEmpty() && behind.size + 5 > MAX_IMAGES + behindCount) behind.removeFirst().second.close()
         decoder.releaseOutputBuffer(index, true)
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
         var image: DecodedFrame? = null
@@ -273,7 +284,8 @@ internal class VideoDecoder(private val context: Context, private val uri: Strin
             if (kotlin.math.abs(next.timestamp / 1000 - pts) <= 1000) image = next else next.close()
         }
         if (image == null) { positioned = false; return if (exact) null else current }
-        current?.close()
+        previous?.close()
+        previous = current
         current = image
         skipped = false
         currentPts = if (pts > wanted || pts < wanted && outputEnded) wanted else pts
@@ -285,6 +297,8 @@ internal class VideoDecoder(private val context: Context, private val uri: Strin
         kotlinx.coroutines.runBlocking(StopReading(obsolete)) { source.read(listOf(wanted)) { _, yuv -> made = ffamp!!.softFrame(yuv, wanted, source.colorStandard, source.fullRange) } }
         val image = made ?: return if (exact || obsolete()) null else current
         if (currentPts == Long.MIN_VALUE || wanted < currentPts || wanted - currentPts > 1_000_000) seeks++
+        previous?.close()
+        previous = null
         current?.close()
         current = image
         currentPts = wanted
@@ -292,12 +306,14 @@ internal class VideoDecoder(private val context: Context, private val uri: Strin
     }
 
     private fun drainImages() {
+        previous?.close(); previous = null
         behind.forEach { it.second.close() }
         behind.clear()
         frames?.drain()
     }
 
     override fun close() {
+        previous?.close(); previous = null
         current?.close(); current = null
         behind.forEach { it.second.close() }; behind.clear()
         soft?.close(); soft = null

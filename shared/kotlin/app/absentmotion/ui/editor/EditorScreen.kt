@@ -145,6 +145,7 @@ private fun EditorBody(state: EditorState, onExit: () -> Unit) {
         onDispose { lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(state.playing) { state.engine.setPlaying(state.playing) }
+    DisposableEffect(state.engine) { onDispose { state.engine.setPlaying(false) } }
     if (!deskLayout && !wide && state.panel == EditorPanel.EditText && state.selectedId?.let { state.scene.layer(it) }?.kind == "text") {
         PhoneScreen(plain = true) { TextEditor(state) }
         return

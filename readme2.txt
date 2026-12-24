@@ -434,13 +434,100 @@ File: shared/kotlin/app/absentmotion/ui/editor/Preview.kt
 Note: _PATCH_FOR_GITHUB_V7.zip is cumulative (all Build v5 + v6 + v7 files; can be applied directly over e4bf4f7ac or Build v6).
 
 ------------------------------------------------------------------------
-19. DOCUMENTATION UPDATED
+19. BUILD V8 UPDATES (GLES 3.0 glFenceSync DOUBLE-BUFFERED VIDEO UPLOAD)
 ------------------------------------------------------------------------
-- README.md : Updated "Alight_Motion_Stable Fork Changelog & Roadmap" with Build v7 updates.
+File: shared/cpp/gl_yuv.h & shared/cpp/gl_yuv.cpp
+- Added GLsync fPrevFence = nullptr member plus waitFence() and queueFence() (core OpenGL ES 3.0, API 18+, safe with minSdk = 26 and -Werror=unguarded-availability).
+- waitFence(): waits up to 250 ms via glClientWaitSync(GL_SYNC_FLUSH_COMMANDS_BIT, 250000000ULL), falls back to glFinish() on GL_TIMEOUT_EXPIRED, deletes fence, resets to nullptr.
+- queueFence(): waits any prior fence, calls glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0), then glFlush() without stalling CPU on previous glFrame().
+- Called waitFence() before glDrawArrays() inside GlYuv::convert() and deleted fPrevFence in GlYuv::release().
+
+File: shared/cpp/engine.cpp
+- In copyFrame() fast path (converted && fit == 1 && full bounds), replaced fGanesh->flushAndSubmit(GrSyncCpu::kYes) with fYuv.queueFence().
+- In syncGpu() Ganesh GL path, called fYuv.waitFence() (when GL context is current) before flushAndSubmit(GrSyncCpu::kYes).
+
+File: shared/kotlin/app/absentmotion/media/VideoDecoder.kt
+- Added private var previous: DecodedFrame? = null and rotated previous?.close(); previous = current; current = image in show(), takeBehind(), and softFrame().
+- Total held ImageReader frames <= 1 + 1 + behindCount < MAX_IMAGES (3) + behindCount (always 1 spare slot).
+- Closed previous cleanly in drainImages() and close().
+
+Note: _PATCH_FOR_GITHUB_V8.zip is cumulative (all Build v5 + v6 + v7 + v8 files; can be applied directly over e4bf4f7ac or Build v7).
+
+------------------------------------------------------------------------
+20. BUILD V9 UPDATES (V8 SAFETY FIXES, AUDIT LOOP & OPENGL AMPLAY LOG)
+------------------------------------------------------------------------
+File: android/src/main/kotlin/app/absentmotion/media/VideoLibrary.kt
+- In Session.close(), extracted unpooled decoder into toClose inside decoderLock and called toClose?.close() after engine.setPicture(uri, null, id) (when sessions[id]?.uri != uri).
+- Tracked detached async session.close() jobs in closingJobs and awaited them via joinClosing() in withExact(), trim(), settle(), suspendPreview(), retry(), and close() before clearing spares or cancelling scope; wrapped Session.close() teardown in try/finally.
+- Guarded ready() with if (exact || stopped || obsolete() || sessions[id]?.uri != uri) return and moved installed.remove in Session.close() after worker.join().
+
+File: shared/cpp/engine.cpp, shared/cpp/effects.h & shared/cpp/effects.cpp
+- In EngineImpl::setPicture(), when !buffer && !pixels on Ganesh GL with !fGpuFailed and current context, called fYuv.waitFence() before erasing fPictures.
+- Replaced forgetHeldLayer(layerId) with fEffects.forgetHeld() when a new picture arrives (and removed unused forgetHeldLayer) so stepped absent.backdrop layers above a newly loaded picture never keep stale snapshots.
+- Returned nullptr from copyFrame() when this->gl() && !glCurrent; added fGpuFailed guards in copyFrame(), setPicture() (buffer || pixels), and setVideoFrame().
+- Removed unused Finish::device field.
+
+File: shared/kotlin/app/absentmotion/media/VideoDecoder.kt
+- Raised MAX_IMAGES from 3 to 4; in show(), dropped oldest behind entries while previous != null && behind.size + 5 > MAX_IMAGES + behindCount so 2 free ImageReader slots remain guaranteed.
+- Deferred decodedFrames() allocation until soft == null; in rescued(), closed/cleared previous, current, behind and reset currentPts/positioned/skipped before closing frames.
+- Stopped retaining previous RGBA8888 buffers in softFrame().
+
+File: shared/cpp/gl_yuv.h & shared/cpp/gl_yuv.cpp
+- Added bool* isNew output parameter to GlYuv::takeTexture() and skipped redundant per-frame glCheckFramebufferStatus(GL_FRAMEBUFFER) on reused pooled GL_RGBA8 textures (still runs for newly allocated textures).
+- Bounded fPool->free to kMaxFreeTextures = 6 and kMaxFreeBytes = 48 MiB via uint64_t PoolBytes() with positive-dimension checks (32-bit compat32 safe).
+- Reassigned fPool = std::make_shared<TexPool>() in GlYuv::release() so it is never permanently poisoned.
+- Capped glGetError() drain loop to 16 iterations.
+
+File: android/src/main/kotlin/app/absentmotion/engine/NativeEngine.kt & EngineThread.kt
+- Cached displayTiming and openGl once on NativeEngine construction (removes per-frame JNI + JSONObject allocation).
+- Added primitive OpenGL playback timing accumulator (glStatsLock, glFrames, glSumMs, glMaxMs, glSlow16, glSlow33) recorded during renderNow() when playing && native.openGl, logged on Play->Pause and close() under AMPlay (upstream engine.timing() returns samples: 0 on OpenGL or Vulkan devices without VK_GOOGLE_display_timing).
+- Synchronized playing reads/writes with glStatsLock and marked view @Volatile.
+
+File: android/src/main/kotlin/app/absentmotion/platform/AndroidPlatform.kt
+- Updated SceneStillCapture to use suspendCancellableCoroutine + AtomicBoolean and recycle bitmaps on cancel, failure, or non-SUCCESS.
+
+File: shared/kotlin/app/absentmotion/ui/editor/EditorScreen.kt & Preview.kt
+- Added DisposableEffect(state.engine) { onDispose { state.engine.setPlaying(false) } } in EditorScreen.kt.
+- Guarded blurSettled timer in Preview.kt to exit immediately when fullMotionBlur is enabled or !blurred.
+
+File: shared/kotlin/app/absentmotion/ui/home/DeskHome.kt & WhatsNew.kt
+- Removed 6 unused imports in DeskHome.kt and 1 unused import in WhatsNew.kt.
+
+Note: _PATCH_FOR_GITHUB_V9.zip is cumulative (all Build v5 + v6 + v7 + v8 + v9 files, 21 entries; can be applied directly over e4bf4f7ac, v6, v7, or v8).
+
+------------------------------------------------------------------------
+21. BUILD V10 UPDATES (DOUBLE-RENDER COALESCING FROM REAL ADB LOGS + AUDIT LOOP)
+------------------------------------------------------------------------
+Evidence (Build v7, 30 fps):
+- Realme 9i 4G (PID 23206) Run 1: frames=286 renders=407 cachedShows=0 ms=9862 (1.42x)
+- Realme 9i 4G (PID 23206) Run 2: frames=713 renders=1368 cachedShows=0 ms=24141 (1.92x, 56.7 renders/sec)
+- Redmi Note 7 Pro (PID 24583): frames=288 renders=530 cachedShows=0 ms=9980 (1.84x, 53.1 renders/sec)
+
+File: shared/kotlin/app/absentmotion/media/PreviewVideoStamp.kt & android/src/main/kotlin/app/absentmotion/media/VideoLibrary.kt
+- Added matchesTime(scene, timeMs) on PreviewVideoStamp (kept matches() untouched for PreviewVideoStampTest).
+- Updated VideoLibrary.previewState() and show() publishedPts==pts fast path to use matchesTime() so steady-state playback actually enters PREVIEW_VIDEO_SHOWN instead of matching any timeMs while playing.
+
+File: android/src/main/kotlin/app/absentmotion/engine/EngineThread.kt
+- Added staleSinceNs, staleForce, staleRender, and cancelStaleRender().
+- In renderNow(), when !sceneChanged && playing && videoState == PREVIEW_VIDEO_SHOWN && !staleForce, defer rendering by up to (750L / fps).coerceIn(8L, 25L) ms (25 ms at 30 fps, 12 ms at 60 fps) so VideoLibrary.ready() can trigger a single PREVIEW_VIDEO_READY render instead of double-rendering stale + fresh frames.
+- Replaced renderPosted with atomic renderKind (0/1/2 max-coalescing) and tracked pictureVersion/renderedPictureVersion/renderedSerial/renderedTarget to skip redundant videoFrameReady() renders while still updating renderedView.value when exact.
+- Bumped pictureVersion on setVideoPicture, setPicture, setModel, updateAddedEffects, moshStart/moshFrame, videoTrailFrame, and setEngineScene; removed premature requestRender() in moshStart/moshFrame.
+- Cancelled staleRender on PREVIEW_VIDEO_WAIT, capturing, mediaJob?.isActive, actual render, setPlaying(false) (flushing if staleSinceNs != 0L), and close().
+
+File: android/src/main/kotlin/app/absentmotion/platform/AndroidPlatform.kt & shared/kotlin/app/absentmotion/ui/editor/Preview.kt
+- SceneStillOverlay returns early when still == null || presented === mine before collectAsState().
+- ColliderOverlay checks hasColliders before reading state.sampleMs.
+
+Note: _PATCH_FOR_GITHUB_V10.zip is cumulative (all Build v5 + v6 + v7 + v8 + v9 + v10 files, 21 entries; can be applied directly over e4bf4f7ac, v6, v7, v8, or v9).
+
+------------------------------------------------------------------------
+22. DOCUMENTATION UPDATED
+------------------------------------------------------------------------
+- README.md : Updated "Alight_Motion_Stable Fork Changelog & Roadmap" with Build v10 updates.
 - readme2.txt : Updated this detailed line-by-line change log file.
 
 ------------------------------------------------------------------------
-20. NEXT PLANNED STEPS
+23. NEXT PLANNED STEPS
 ------------------------------------------------------------------------
 - Upload/push this repository to GitHub as Alight_Motion_Stable (remember to check/fork FFamp submodule!).
 - Run GitHub Actions workflow: build (compat-apk + verify).

@@ -225,10 +225,14 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
     val shownId = state.selectedId?.takeIf { handles != HIDDEN && !editingText } ?: 0
     var blurSettled by remember { mutableStateOf(false) }
     val blurred = remember(state.scene) { state.scene.node.hasEffect(setOf("absent.motionblur", "absent.shutterblur")) }
-    LaunchedEffect(state.scene, blurred) {
+    LaunchedEffect(state.scene, blurred, state.settings.fullMotionBlur) {
+        if (state.settings.fullMotionBlur || !blurred) {
+            blurSettled = false
+            return@LaunchedEffect
+        }
         snapshotFlow { if (state.playing) null else state.timeMs }.collectLatest { time ->
             blurSettled = false
-            if (time != null && blurred) { kotlinx.coroutines.delay(300); blurSettled = true }
+            if (time != null) { kotlinx.coroutines.delay(300); blurSettled = true }
         }
     }
     val baseView = if (size.width > 0) PreviewView(
@@ -926,9 +930,13 @@ private fun inside(quad: List<Offset>, at: Offset): Boolean {
 @Composable
 private fun ColliderOverlay(state: EditorState, scale: Float, offset: Offset) {
     val scene = state.scene
-    val ms = state.sampleMs
     val page = state.panel == EditorPanel.SpriteController
     val chosen = state.selectedId
+    val hasColliders = remember(scene, page, chosen) {
+        scene.layers.any { (page || it.id == chosen) && it.effects.any { e -> e["id"] == app.absentmotion.model.COLLIDER_EFFECT && e["hidden"] != "true" } }
+    }
+    if (!hasColliders) return
+    val ms = state.sampleMs
     val outlines = remember(scene, ms, page, chosen) {
         scene.layers.filter { (page || it.id == chosen) && it.activeAt(ms) }.flatMap { layer ->
             layer.effects.filter { it["id"] == app.absentmotion.model.COLLIDER_EFFECT && it["hidden"] != "true" }.map { scene.colliderOutline(layer, it, ms) }

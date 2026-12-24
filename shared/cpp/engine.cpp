@@ -717,6 +717,7 @@ void EngineImpl::syncGpu() {
         if (!fGpuFailed && !fGraphite->submit(skgpu::graphite::SyncToCpu::kYes)) fGpuFailed = true;
         this->deleteDeadTextures();
     } else if (fGanesh && !fGpuFailed) {
+        if (this->gl() && fDisplay != EGL_NO_DISPLAY && fContext != EGL_NO_CONTEXT && eglGetCurrentContext() == fContext) fYuv.waitFence();
         fGanesh->flushAndSubmit(GrSyncCpu::kYes);
     }
 }
@@ -1069,9 +1070,12 @@ sk_sp<SkImage> EngineImpl::picture(const std::string& uri, int64_t layerId) cons
 
 sk_sp<SkImage> EngineImpl::copyFrame(AHardwareBuffer* buffer, bool opaque, int colorStandard, int colorRange, const FrameCrop& crop,
                                      const MediaKey* key, int maxSide) {
+    if (fGpuFailed) return nullptr;
+    const bool glCurrent = this->gl() && fDisplay != EGL_NO_DISPLAY && fContext != EGL_NO_CONTEXT && eglGetCurrentContext() == fContext;
+    if (this->gl() && !glCurrent) return nullptr;
     bool rawYuv = false;
     sk_sp<SkImage> imported;
-    if (this->gl())
+    if (glCurrent)
         imported = fYuv.convert(fGanesh.get(), buffer, colorStandard, colorRange, opaque ? kOpaque_SkAlphaType : kPremul_SkAlphaType);
     const bool converted = imported != nullptr;
     if (!imported) imported = this->importFrame(buffer, opaque, colorStandard, colorRange, &rawYuv, key);
@@ -1081,7 +1085,7 @@ sk_sp<SkImage> EngineImpl::copyFrame(AHardwareBuffer* buffer, bool opaque, int c
         !bounds.intersect(SkIRect::MakeLTRB(crop.left, crop.top, crop.right, crop.bottom))) return nullptr;
     const float fit = maxSide > 0 ? std::min(1.0f, (float)maxSide / std::max(bounds.width(), bounds.height())) : 1.0f;
     if (converted && fit == 1 && bounds == SkIRect::MakeWH(imported->width(), imported->height())) {
-        fGanesh->flushAndSubmit(GrSyncCpu::kYes);
+        if (glCurrent) fYuv.queueFence();
         return imported;
     }
     const auto info = SkImageInfo::Make(std::max(1, (int)std::lround(bounds.width() * fit)), std::max(1, (int)std::lround(bounds.height() * fit)),
@@ -1131,7 +1135,11 @@ sk_sp<SkImage> EngineImpl::copyFrame(AHardwareBuffer* buffer, bool opaque, int c
 bool EngineImpl::setPicture(const std::string& uri, int64_t layerId, AHardwareBuffer* buffer,
                             const void* pixels, int width, int height, size_t rowBytes, bool opaque, int colorStandard, int colorRange, const FrameCrop& crop) {
     const auto key = std::make_pair(uri, layerId);
-    if (!buffer && !pixels) { fPictures.erase(key); fMasks.erase(key); fVideoFrames.erase(key); fMosh.erase(key); fTrails.drop(key); this->forgetImported(key); return true; }
+    if (!buffer && !pixels) {
+        if (this->gl() && !fGpuFailed && fDisplay != EGL_NO_DISPLAY && fContext != EGL_NO_CONTEXT && eglGetCurrentContext() == fContext) fYuv.waitFence();
+        fPictures.erase(key); fMasks.erase(key); fVideoFrames.erase(key); fMosh.erase(key); fTrails.drop(key); this->forgetImported(key); return true;
+    }
+    if ((buffer || pixels) && fGpuFailed) return false;
     sk_sp<SkImage> image, mask;
     if (buffer) {
         image = this->copyFrame(buffer, opaque, colorStandard, colorRange, crop, &key);
@@ -1151,10 +1159,7 @@ bool EngineImpl::setPicture(const std::string& uri, int64_t layerId, AHardwareBu
     fVideoFrames.erase(key);
     fMasks.erase(key);
     if (!image) { fPictures.erase(key); return false; }
-    if (!fPictures.count(key)) {
-        if (layerId != 0) fEffects.forgetHeldLayer(layerId);
-        else fEffects.forgetHeld();
-    }
+    if (!fPictures.count(key)) fEffects.forgetHeld();
     fPictures[key] = std::move(image);
     if (mask) fMasks[key] = std::move(mask);
     return true;
@@ -1169,6 +1174,7 @@ static bool LowMemoryDevice() {
 }
 
 bool EngineImpl::setVideoFrame(const std::string& uri, int64_t layerId, int64_t pts, AHardwareBuffer* buffer, int colorStandard, int colorRange, const FrameCrop& crop) {
+    if (fGpuFailed) return false;
     const auto start = std::chrono::steady_clock::now();
     const auto key = std::make_pair(uri, layerId);
     AHardwareBuffer_Desc desc{};
@@ -1938,7 +1944,6 @@ int EngineImpl::frame(Target* target, int64_t presentTimeNs, bool sync,
         auto signalSem = skgpu::graphite::BackendSemaphores::MakeVulkan(renderDone);
         struct Finish {
             EngineImpl* engine;
-            VkDevice device;
             VkSemaphore semaphore;
         };
         skgpu::graphite::InsertRecordingInfo info;
@@ -1949,7 +1954,7 @@ int EngineImpl::frame(Target* target, int64_t presentTimeNs, bool sync,
         info.fWaitSemaphores = &waitSem;
         info.fNumSignalSemaphores = 1;
         info.fSignalSemaphores = &signalSem;
-        info.fFinishedContext = new Finish{this, fDevice, acquired};
+        info.fFinishedContext = new Finish{this, acquired};
         info.fFinishedProc = [](skgpu::graphite::GpuFinishedContext context, skgpu::CallbackResult result) {
             auto* finish = static_cast<Finish*>(context);
             {

@@ -122,6 +122,15 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
     private val spareLock = Any()
     private val spareDecoders = ArrayDeque<PooledDecoder>()
     private val installed = java.util.concurrent.ConcurrentHashMap<Long, PreviewVideoStamp>()
+    private val closingJobs = java.util.concurrent.ConcurrentHashMap.newKeySet<Job>()
+
+    private suspend fun joinClosing() {
+        while (true) {
+            val pending = closingJobs.toList()
+            if (pending.isEmpty()) return
+            pending.forEach { it.join() }
+        }
+    }
     @Volatile private var latest: Request? = null
     @Volatile private var paused = false
     @Volatile private var closed = false
@@ -146,7 +155,11 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
                 }
                 val closing = reconcile(request)
                 for (layer in visible(request)) sessions[layer.layer.id]?.request(request, layer)
-                for (session in closing) scope.launch { withContext(NonCancellable) { session.close(pool = request.playing) } }
+                for (session in closing) {
+                    val job = scope.launch { withContext(NonCancellable) { session.close(pool = request.playing) } }
+                    closingJobs.add(job)
+                    job.invokeOnCompletion { closingJobs.remove(job) }
+                }
             }
         }
     }
@@ -214,6 +227,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
         try {
             val request = Request(scene, timeMs, false, smoothing, fps)
             reconcile(request).forEach { it.close(pool = true) }
+            joinClosing()
             val wanted = visible(request)
             wanted.forEach { installed.remove(it.layer.id) }
             if (wanted.isNotEmpty()) withContext(Dispatchers.IO) {
@@ -233,7 +247,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
             if (scene.isMissing(uri) || sessions[sample.layer.id]?.failed == true) continue
             val stamp = installed[sample.layer.id]
             if (stamp?.uri != uri) return PREVIEW_VIDEO_WAIT
-            if (!stamp.matches(scene, timeMs, playing)) ready = false
+            if (!stamp.matchesTime(scene, timeMs)) ready = false
         }
         return if (ready) PREVIEW_VIDEO_READY else PREVIEW_VIDEO_SHOWN
     }
@@ -253,6 +267,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
             if (holds.held) return@withLock
             val now = latest?.let { request -> request.scene.videoSamples(request.timeMs, request.playing, warm = false).map { it.layer.id }.toSet() }.orEmpty()
             for ((id, session) in sessions.toMap()) if (id !in now) { sessions.remove(id); session.close() }
+            joinClosing()
             clearSpareDecoders()
         }
     }
@@ -276,6 +291,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
                 if (holds.closes(others)) {
                     sessions.values.forEach { it.close() }
                     sessions.clear()
+                    joinClosing()
                     clearSpareDecoders()
                 }
             } else {
@@ -283,7 +299,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
                 proxiesFor = null
                 val now = latest
                 if (now != null) requests.trySend(now)
-                else { sessions.values.forEach { it.close() }; sessions.clear(); clearSpareDecoders() }
+                else { sessions.values.forEach { it.close() }; sessions.clear(); joinClosing(); clearSpareDecoders() }
             }
         }
     }
@@ -292,7 +308,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
         latest = null
         scope.launch {
             lock.withLock {
-                if (latest == null && !holds.exporting) { sessions.values.forEach { it.close() }; sessions.clear(); clearSpareDecoders() }
+                if (latest == null && !holds.exporting) { sessions.values.forEach { it.close() }; sessions.clear(); joinClosing(); clearSpareDecoders() }
             }
         }
     }
@@ -306,6 +322,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
                 session.close()
             }
         }
+        joinClosing()
         clearSpareDecoders()
         latest?.let { requests.trySend(it) }
     }
@@ -315,6 +332,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
         if (holds.reset()) VideoProxies.paused = false
         requests.close()
         lock.withLock { sessions.values.forEach { it.close() }; sessions.clear(); clearSpareDecoders() }
+        joinClosing()
         scope.cancel()
     }
 
@@ -489,7 +507,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
             if (!full && this.source != wanted) { decoder?.close(); decoder = null; publishedPts = null; publishedMix = null; publishedMosh = null; publishedSharp = false }
             val source = if (full) sharp ?: openDecoderReclaimingSpares(uri).also { sharp = it } else decoder ?: open(wanted).also { decoder = it }
             fun ready() {
-                if (exact) return
+                if (exact || stopped || obsolete() || sessions[id]?.uri != uri) return
                 installed[id] = PreviewVideoStamp(request.scene, request.timeMs, request.playing, uri)
                 val activeMs = latest?.takeIf { it.scene == request.scene && it.playing }?.timeMs ?: request.timeMs
                 val futureWarm = request.playing && sample.track.timeAt(activeMs.toDouble(), true) == null
@@ -508,7 +526,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
             val pts = source.wantedPts(time)
             if (publishedPts == pts && (publishedSharp || !full)) {
                 if (!exact) {
-                    val already = installed[id]?.let { it.uri == uri && it.matches(request.scene, request.timeMs, request.playing) } == true
+                    val already = installed[id]?.let { it.uri == uri && it.matchesTime(request.scene, request.timeMs) } == true
                     if (!already) ready()
                 }
                 return source
@@ -689,12 +707,12 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
             val reusable = pool && !closed && !holds.held && !failed && generation == engine.generation
             keepDecoder = reusable
             stopped = true
-            val stillSame = sessions[id]?.uri == uri
-            if (!stillSame) installed[id]?.let { if (it.uri == uri) installed.remove(id, it) }
             sharpJob?.cancel()
             sharpRest?.cancel()
             queue.close()
             worker.cancel(); worker.join()
+            if (sessions[id]?.uri != uri) installed[id]?.let { if (it.uri == uri) installed.remove(id, it) }
+            var toClose: VideoDecoder? = null
             val parked = decoderLock.withLock {
                 val d = decoder
                 val src = source
@@ -703,17 +721,21 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
                 sharp?.close()
                 sharp = null
                 if (reusable && !failed && d != null) src to d else {
-                    d?.close()
+                    toClose = d
                     null
                 }
             }
             if (parked != null) parkSpareDecoder(parked.first, version, generation, parked.second)
-            if (sessions[id]?.uri != uri) engine.setPicture(uri, null, id)
-            aiSmooth?.let(::giveSmooth)
-            aiSmooth = null
-            aiReader?.second?.close()
-            aiReader = null
-            releaseAiBuffers()
+            try {
+                if (sessions[id]?.uri != uri) engine.setPicture(uri, null, id)
+            } finally {
+                toClose?.close()
+                aiSmooth?.let(::giveSmooth)
+                aiSmooth = null
+                aiReader?.second?.close()
+                aiReader = null
+                releaseAiBuffers()
+            }
         }
 
         private fun releaseAiBuffers() {

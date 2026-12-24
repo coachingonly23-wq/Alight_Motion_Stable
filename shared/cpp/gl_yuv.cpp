@@ -81,7 +81,16 @@ bool IsRgb(uint32_t format) {
     }
 }
 
-constexpr size_t kMaxFreeTextures = 8;
+constexpr size_t kMaxFreeTextures = 6;
+constexpr uint64_t kMaxFreeBytes = 48ull * 1024ull * 1024ull;
+
+uint64_t PoolBytes(const std::vector<GlYuv::PooledTexture>& free) {
+    uint64_t bytes = 0;
+    for (const auto& t : free) {
+        if (t.width > 0 && t.height > 0) bytes += 4ull * (uint64_t)t.width * (uint64_t)t.height;
+    }
+    return bytes;
+}
 
 struct BorrowedRelease {
     std::shared_ptr<GlYuv::TexPool> pool;
@@ -101,7 +110,7 @@ void ReturnPooledTexture(void* context) {
 
 }
 
-GLuint GlYuv::takeTexture(int width, int height) {
+GLuint GlYuv::takeTexture(int width, int height, bool* isNew) {
     GLuint reused = 0;
     std::vector<GLuint> drop;
     {
@@ -113,18 +122,26 @@ GLuint GlYuv::takeTexture(int width, int height) {
                 break;
             }
         }
-        while (fPool->free.size() > kMaxFreeTextures) {
-            drop.push_back(fPool->free.front().id);
+        uint64_t bytes = PoolBytes(fPool->free);
+        while (fPool->free.size() > kMaxFreeTextures || bytes > kMaxFreeBytes) {
+            const auto& front = fPool->free.front();
+            const uint64_t tex = (front.width > 0 && front.height > 0) ? 4ull * (uint64_t)front.width * (uint64_t)front.height : 0;
+            bytes = tex <= bytes ? bytes - tex : 0;
+            drop.push_back(front.id);
             fPool->free.erase(fPool->free.begin());
         }
     }
     if (!drop.empty()) glDeleteTextures((GLsizei)drop.size(), drop.data());
-    if (reused != 0) return reused;
+    if (reused != 0) {
+        if (isNew) *isNew = false;
+        return reused;
+    }
     GLuint target = 0;
     glGenTextures(1, &target);
     if (target == 0) return 0;
     glBindTexture(GL_TEXTURE_2D, target);
     glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width, height);
+    if (isNew) *isNew = true;
     return target;
 }
 
@@ -132,12 +149,30 @@ void GlYuv::trimPool() {
     std::vector<GLuint> drop;
     {
         std::lock_guard<std::mutex> lock(fPool->mutex);
-        while (fPool->free.size() > kMaxFreeTextures) {
-            drop.push_back(fPool->free.front().id);
+        uint64_t bytes = PoolBytes(fPool->free);
+        while (fPool->free.size() > kMaxFreeTextures || bytes > kMaxFreeBytes) {
+            const auto& front = fPool->free.front();
+            const uint64_t tex = (front.width > 0 && front.height > 0) ? 4ull * (uint64_t)front.width * (uint64_t)front.height : 0;
+            bytes = tex <= bytes ? bytes - tex : 0;
+            drop.push_back(front.id);
             fPool->free.erase(fPool->free.begin());
         }
     }
     if (!drop.empty()) glDeleteTextures((GLsizei)drop.size(), drop.data());
+}
+
+void GlYuv::waitFence() {
+    if (!fPrevFence) return;
+    const GLenum status = glClientWaitSync(fPrevFence, GL_SYNC_FLUSH_COMMANDS_BIT, 250000000ULL);
+    if (status == GL_TIMEOUT_EXPIRED) glFinish();
+    glDeleteSync(fPrevFence);
+    fPrevFence = nullptr;
+}
+
+void GlYuv::queueFence() {
+    this->waitFence();
+    fPrevFence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    glFlush();
 }
 
 void GlYuv::clearPool() {
@@ -161,10 +196,12 @@ void GlYuv::release() {
         fPool->free.clear();
     }
     if (!drop.empty()) glDeleteTextures((GLsizei)drop.size(), drop.data());
+    fPool = std::make_shared<TexPool>();
     if (fProgram) { glDeleteProgram(fProgram); fProgram = 0; }
     if (fExternal) { glDeleteTextures(1, &fExternal); fExternal = 0; }
     if (fFramebuffer) { glDeleteFramebuffers(1, &fFramebuffer); fFramebuffer = 0; }
     if (fPoison) { glDeleteSamplers(1, &fPoison); fPoison = 0; }
+    if (fPrevFence) { glDeleteSync(fPrevFence); fPrevFence = nullptr; }
     fFrame = -1;
     fMatrix = -1;
     fOffset = -1;
@@ -246,9 +283,15 @@ sk_sp<SkImage> GlYuv::convert(GrDirectContext* context, AHardwareBuffer* buffer,
         if (gFrameDebug.poison & 15) context->resetContext(kTextureBinding_GrGLBackendState | kVertex_GrGLBackendState);
         return nullptr;
     }
+    if (desc.width == 0 || desc.height == 0 || desc.width > 0x7fffffffu || desc.height > 0x7fffffffu) {
+        fDestroyImage(display, image);
+        if (gFrameDebug.poison & 15) context->resetContext(kTextureBinding_GrGLBackendState | kVertex_GrGLBackendState);
+        return nullptr;
+    }
     const int width = (int)desc.width;
     const int height = (int)desc.height;
-    const GLuint target = this->takeTexture(width, height);
+    bool isNew = true;
+    const GLuint target = this->takeTexture(width, height, &isNew);
     if (target == 0) {
         fDestroyImage(display, image);
         context->resetContext(kTextureBinding_GrGLBackendState | kVertex_GrGLBackendState);
@@ -256,7 +299,7 @@ sk_sp<SkImage> GlYuv::convert(GrDirectContext* context, AHardwareBuffer* buffer,
     }
     glBindFramebuffer(GL_FRAMEBUFFER, fFramebuffer);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target, 0);
-    bool drawn = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    bool drawn = !isNew || glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
     if (drawn) {
         const float kr = colorStandard == 1 ? 0.2126f : colorStandard == 6 ? 0.2627f : 0.299f;
         const float kb = colorStandard == 1 ? 0.0722f : colorStandard == 6 ? 0.0593f : 0.114f;
@@ -283,7 +326,7 @@ sk_sp<SkImage> GlYuv::convert(GrDirectContext* context, AHardwareBuffer* buffer,
             glGenTextures(1, &fExternal);
         }
         glBindTexture(GL_TEXTURE_EXTERNAL_OES, fExternal);
-        while (glGetError() != GL_NO_ERROR) {}
+        for (int i = 0; i < 16 && glGetError() != GL_NO_ERROR; ++i) {}
         fTargetTexture(GL_TEXTURE_EXTERNAL_OES, gFrameDebug.poison & 16 ? EGL_NO_IMAGE_KHR : (GLeglImageOES)image);
         drawn = glGetError() == GL_NO_ERROR;
         if (!drawn) LOGE("YUV frame image refused");
@@ -301,7 +344,10 @@ sk_sp<SkImage> GlYuv::convert(GrDirectContext* context, AHardwareBuffer* buffer,
             glGetIntegerv(GL_SAMPLER_BINDING, &gFrameDebug.sampler);
             glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_DIVISOR, &gFrameDebug.divisor);
         }
-        if (drawn) glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        if (drawn) {
+            this->waitFence();
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        }
         glDisableVertexAttribArray(0);
     } else {
         LOGE("YUV frame buffer incomplete");

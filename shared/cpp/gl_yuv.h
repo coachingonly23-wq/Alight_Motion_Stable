@@ -27,6 +27,8 @@ extern FrameDebug gFrameDebug;
 class GlYuv {
 public:
     sk_sp<SkImage> convert(GrDirectContext* context, AHardwareBuffer* buffer, int colorStandard, int colorRange, SkAlphaType alpha);
+    void waitFence();
+    void queueFence();
     void clearPool();
     void release();
 
@@ -44,7 +46,7 @@ public:
 
 private:
     bool setUp();
-    GLuint takeTexture(int width, int height);
+    GLuint takeTexture(int width, int height, bool* isNew);
     void trimPool();
     int fState = 0;
     bool fDriver = false;
@@ -55,6 +57,7 @@ private:
     GLint fFrame = -1;
     GLint fMatrix = -1;
     GLint fOffset = -1;
+    GLsync fPrevFence = nullptr;
     std::shared_ptr<TexPool> fPool = std::make_shared<TexPool>();
     PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC fClientBuffer = nullptr;
     PFNEGLCREATEIMAGEKHRPROC fCreateImage = nullptr;

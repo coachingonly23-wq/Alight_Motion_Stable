@@ -109,10 +109,28 @@ private fun SceneStillCapture(
             val frame = view.holder.surfaceFrame
             if (frame.width() <= 0 || frame.height() <= 0 || mine.isValid.not()) return@collectLatest
             val bitmap = android.graphics.Bitmap.createBitmap(frame.width(), frame.height(), android.graphics.Bitmap.Config.ARGB_8888)
-            runCatching {
-                android.view.PixelCopy.request(view, bitmap, { result ->
-                    if (result == android.view.PixelCopy.SUCCESS) engine.still = app.absentmotion.engine.EngineThread.Still(bitmap, shot, stillKey)
-                }, android.os.Handler(android.os.Looper.getMainLooper()))
+            val active = java.util.concurrent.atomic.AtomicBoolean(true)
+            try {
+                kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
+                    cont.invokeOnCancellation { active.set(false) }
+                    try {
+                        android.view.PixelCopy.request(view, bitmap, { result ->
+                            if (result == android.view.PixelCopy.SUCCESS && active.get()) {
+                                engine.still = app.absentmotion.engine.EngineThread.Still(bitmap, shot, stillKey)
+                            } else {
+                                bitmap.recycle()
+                            }
+                            if (cont.isActive) cont.resumeWith(Result.success(Unit))
+                        }, android.os.Handler(android.os.Looper.getMainLooper()))
+                    } catch (e: Throwable) {
+                        active.set(false)
+                        bitmap.recycle()
+                        if (cont.isActive) cont.resumeWith(Result.success(Unit))
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                active.set(false)
+                throw e
             }
         }
     }
@@ -128,20 +146,19 @@ private fun SceneStillOverlay(
     createdAt: Long,
 ) {
     val still = engine.still?.takeIf { stillKey != null && it.owner == stillKey }
+    if (still == null || presented === mine) return
     val requested by engine.requested.collectAsState()
-    val next = requested.second.takeIf { requested.first > createdAt } ?: still?.view
-    if (still != null && next != null && presented !== mine) {
-        val image = androidx.compose.runtime.remember(still) { still.bitmap.asImageBitmap() }
-        val background = app.absentmotion.ui.theme.Am.PreviewBg
-        androidx.compose.foundation.Canvas(androidx.compose.ui.Modifier.fillMaxSize()) {
-            val k = next.scale / still.view.scale
-            val f = if (divisor > 1) divisor.toFloat() else 1f
-            drawRect(background)
-            drawImage(image,
-                dstOffset = androidx.compose.ui.unit.IntOffset(((next.dx - still.view.dx * k) * f).roundToInt(), ((next.dy - still.view.dy * k) * f).roundToInt()),
-                dstSize = androidx.compose.ui.unit.IntSize((image.width * k * f).roundToInt().coerceAtLeast(1), (image.height * k * f).roundToInt().coerceAtLeast(1)),
-                filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
-        }
+    val next = requested.second.takeIf { requested.first > createdAt } ?: still.view
+    val image = androidx.compose.runtime.remember(still) { still.bitmap.asImageBitmap() }
+    val background = app.absentmotion.ui.theme.Am.PreviewBg
+    androidx.compose.foundation.Canvas(androidx.compose.ui.Modifier.fillMaxSize()) {
+        val k = next.scale / still.view.scale
+        val f = if (divisor > 1) divisor.toFloat() else 1f
+        drawRect(background)
+        drawImage(image,
+            dstOffset = androidx.compose.ui.unit.IntOffset(((next.dx - still.view.dx * k) * f).roundToInt(), ((next.dy - still.view.dy * k) * f).roundToInt()),
+            dstSize = androidx.compose.ui.unit.IntSize((image.width * k * f).roundToInt().coerceAtLeast(1), (image.height * k * f).roundToInt().coerceAtLeast(1)),
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
     }
 }
 
