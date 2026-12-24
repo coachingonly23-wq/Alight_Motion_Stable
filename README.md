@@ -36,6 +36,70 @@ an internet connection. There is no subscription, no account and no advertising,
 </p>
 <p align="center"><sub>Photo: Ruby Mountain reflected in Diablo Lake, public domain (CC0), Wikimedia Commons.</sub></p>
 
+## `Alight_Motion_Stable` Fork Changelog & Roadmap
+
+This fork targets **Android 8–12+ (`compat` build only)** compiled on **GitHub Actions cloud runners** (no local Android/Skia compilation required).
+
+### Added
+- **One-tap Adjustment Layer in Add → Object / Asset:**
+  - Added **Adjustment** tile next to Camera, Light, and Null in `shared/kotlin/app/absentmotion/ui/editor/StructureUi.kt` (made the Object grid vertically scrollable so nothing clips on small screens).
+  - Added `EditorState.addAdjustmentLayer()` in `shared/kotlin/app/absentmotion/editor/StructureActions.kt`, creating a full-canvas `.rect` layer pre-configured with `absent.backdrop` (`mix=0`, `mask=true`, `spill=false`). Any effect stacked after it applies to all layers beneath it, similar to After Effects, Premiere Pro, and DaVinci Resolve.
+  - Added `structure_adjustment_layer` and `model_layer_adjustment` strings in `shared/res/values/strings.xml`.
+
+- **Added `Clear Preview Cache` setting (64GB storage helper):**
+  - Added `previewCacheBytes()` and `clearPreviewCache()` in `shared/kotlin/app/absentmotion/editor/PreviewCache.kt` (safely deletes only `preview-cache-*.bin` files in `cacheDir` without touching user projects or media).
+  - Added `ClearPreviewCacheRow()` right below **Delete proxies** in `shared/kotlin/app/absentmotion/ui/home/SettingsDrawer.kt` (runs disk I/O off the main thread on `Dispatchers.IO`).
+  - Added `settings_clear_preview_cache` and `settings_clear_preview_cache_title` strings in `shared/res/values/strings.xml`.
+- **CI i18n check fix (`tools/i18n_source.json` + all 25 `shared/res/values-*/strings.xml`):**
+  - Recorded all 4 new keys (`structure_adjustment_layer`, `model_layer_adjustment`, `settings_clear_preview_cache`, `settings_clear_preview_cache_title`) in `tools/i18n_source.json` and added English fallback entries across all 25 localized `strings.xml` files so `tools/i18n_extract.py check` and `AppLanguageTest` pass in GitHub Actions.
+
+### Changed
+- **Compat-only GitHub Actions CI + Skia cache + side-by-side package ID (`.github/workflows/build.yml`, `tools/apk_check.py`):**
+  - Removed default `foss-apk` and `x86_64-apk` jobs to build **only `compat` (`arm64-v8a`, Android 8+)** by default (32-bit `compat32` is kept as an optional manual `include_compat32` checkbox input).
+  - Enabled the repo's built-in `-PamTest=true` flag so the built APK uses package ID `app.absentmotion.test` (label `AbsentMotion Test`, suffix `-test`) and installs **side-by-side** with official AbsentMotion for easy comparison. Updated `tools/apk_check.py` line 146 to accept `app.absentmotion.test`.
+  - Added Skia build caching using the repo's pinned `actions/cache` SHA (`windows.yml`) and removed `obj/` before saving so repeat cloud builds are much faster.
+- **Disabled in-app auto-updater safely:**
+  - `shared/kotlin/app/absentmotion/library/AppSettings.kt`: Forced `checkUpdates = false`, `updatesAsked = true`, and `autoUpdateCheck = false` so no background update checks, update popups, or pack update checks run (kept `Updater.online()` intact so editor checks never break).
+  - `android/src/main/AndroidManifest.xml`: Removed `REQUEST_INSTALL_PACKAGES` and `UPDATE_PACKAGES_WITHOUT_USER_ACTION` permissions.
+
+### Removed (Safe — Unused by Android Compat Build)
+- Removed `ios/`, `macos/`, `linux/`, `windows/`, `.github/workflows/pages.yml`, and `.github/workflows/windows.yml` after verifying zero references from `android/`, `shared/`, Gradle, or `tools/check.sh`.
+- **Kept** `site/`, `pc/`, and `fastlane/` because `tools/check.sh` explicitly checks them during CI verification.
+
+### Verified (Not Removed — Needed by App)
+- **No analytics/telemetry SDKs found:** No Firebase Analytics, Sentry, Crashlytics, Mixpanel, PostHog, Matomo, or Plausible in the codebase.
+- **Video tracking kept intact:** `tracker/`, `faces/`, and motion/object tracking are editing features, not telemetry.
+- **Project link import kept intact:** `firebasestorage.googleapis.com` in `ProjectLink.kt` is only for importing shared Alight Motion project links.
+
+### Fixed (Crash, Thread-Safety & Memory Stability)
+- **`shared/cpp/engine.cpp`:**
+  - Added `fSemaphoreMutex` to protect `fSpareSemaphores` and `fFailedSemaphores` across render thread pop, Graphite `fFinishedProc` async callback push, and destructor cleanup.
+  - Added `fDeadTextureMutex` to protect `fDeadTextures` across texture release callbacks, cache eviction, and `deleteDeadTextures()` (swapping out under lock before deleting to avoid deadlocks).
+  - Added bounded eviction limits in `setVideoFrame()` (max 16 frames per video layer, evicting farthest PTS) and `flowFor()` (max 16 cached flow entries) to reduce OOM crashes on heavy video projects.
+- **`shared/cpp/jni.cpp`:**
+  - Added null checks for `engine`, `target`, `surface`, `xml`, `path`, `uri`, and `hardwareBuffer` across `nativeInfo`, `nativeAttach`, `nativeDetach`, `nativeTiming`, `nativeSetScene`, `nativeSetSceneFile`, `nativeLoadEffect`, `nativeForgetHeld`, `nativeMaxPictureSize`, `nativeSetPicture`, and `nativeSetVideoFrame`.
+
+### Fixed (Null Layer & Custom Effects Support)
+- **`shared/kotlin/app/absentmotion/model/Effects.kt`:**
+  - Updated `Layer.addEffect()` so any visual or custom (`user.*`) effect added to a Null Layer (`nullobj`, except `absent.backdrop`) automatically enables `applyToChildren="true"`.
+- **`shared/kotlin/app/absentmotion/ui/editor/panels/EffectSettings.kt`:**
+  - Always show the **Apply to Children** switch on Null Layers even before child layers are attached.
+  - Allowed custom (`user.*`) effects with `addedMoves` (e.g. custom dissolve/shader packs tagged under `move`) to display and toggle **Apply to Children** since the C++ engine already applies non-native shader effects via `InheritEffects`.
+- **Verified (`shared/cpp/styles.cpp`):** Native `MotionEffect` (Auto-Shake, Oscillate, Swing, Spin, Pulse, etc.) already transforms the Null Layer's own `Placement` (`OwnAt`), which moves all attached children automatically — so keeping `!MotionEffect(e.id)` in `Shared()` prevents 2x double-transform bugs.
+
+### Optimized (4GB RAM / Adreno 610 & 612 Tuning)
+- **`android/src/main/kotlin/app/absentmotion/engine/GpuCheck.kt`:** Added `Adreno 610` (Snapdragon 680 / Realme 9i 4G) and `Adreno 612` (Snapdragon 675 / Redmi Note 7 Pro) to `GlitchyAdreno` so both devices default to stable, mature OpenGL ES instead of Vulkan/Graphite (no extra feature loss in `compat`, since `Tier.has()` already gates those features in `compat` builds).
+- **`shared/cpp/engine.cpp`:**
+  - Reverted single-target `offscreen` surface reuse in Graphite (`SkSurfaces::AsImage` does not copy-on-write in Graphite, so clearing on the next frame could race with async GPU submissions; Graphite's `ResourceProvider` already pools textures internally).
+  - Added `LowMemoryDevice()` using existing `kSmallMemoryBytes` (`5 GB`) and `MemoryTight()`: caps video frames at `8` (and optical flows at `6`, evicting only the single farthest entry instead of clearing the whole map) on 4GB phones, keeping `16` / `16` on 6GB+ phones.
+- **`shared/cpp/styles.cpp`:** Added a zero-allocation read-only pre-check in `InheritEffects()` so it skips deep-copying `std::vector<Layer>` when no child layer actually inherits a shared parent effect.
+
+### Planned Next (One Step at a Time)
+1. **Optional UI polish:** Add missing `Clear Preview Cache` button and `Cache Mode` setting (without duplicating existing GPU, Proxy, or Preview Quality settings).
+2. **Cloud build verification:** Push to GitHub repository `Alight_Motion_Stable` and run GitHub Actions (`compat-apk` + `verify`).
+3. **Device testing:** Test on Realme 9i 4G & Redmi Note 7 Pro (cold start, heavy project playback, Null Layer + custom effects, Adjustment Layer, short export).
+4. **Full changelog:** See `readme2.txt` for a line-by-line log of every change, addition, and removal.
+
 ## What it does
 
 <details>

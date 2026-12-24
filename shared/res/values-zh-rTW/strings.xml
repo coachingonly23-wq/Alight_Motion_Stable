@@ -3528,4 +3528,8 @@
     <string name="style_options">貼上樣式選項</string>
     <string name="style_locked">目標圖層已鎖定</string>
     <string name="settings_computer_layout">使用鍵盤或滑鼠時的電腦版版面</string>
+    <string name="structure_adjustment_layer">Adjustment</string>
+    <string name="model_layer_adjustment">Adjustment Layer</string>
+    <string name="settings_clear_preview_cache">Clear preview cache</string>
+    <string name="settings_clear_preview_cache_title">Clear preview cache?</string>
 </resources>

@@ -3618,4 +3618,8 @@
     <string name="style_options">Options de collage du style</string>
     <string name="style_locked">Les calques cibles sont verrouillés</string>
     <string name="settings_computer_layout">Disposition ordinateur avec clavier ou souris</string>
+    <string name="structure_adjustment_layer">Adjustment</string>
+    <string name="model_layer_adjustment">Adjustment Layer</string>
+    <string name="settings_clear_preview_cache">Clear preview cache</string>
+    <string name="settings_clear_preview_cache_title">Clear preview cache?</string>
 </resources>

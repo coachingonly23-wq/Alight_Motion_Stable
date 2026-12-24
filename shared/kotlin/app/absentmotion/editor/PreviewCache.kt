@@ -86,6 +86,18 @@ fun renderRange(lastFrame: Int, playhead: Int, maxFrames: Int): IntRange {
 fun previewRange(lastFrame: Int, playhead: Int, budget: Long, width: Int, height: Int): IntRange =
     renderRange(lastFrame, playhead, framesThatFit(budget, width, height))
 
+fun previewCacheBytes(context: Context): Long =
+    context.cacheDir.listFiles { f -> f.isFile && f.name.startsWith(CACHE_PREFIX) }?.sumOf { it.length() } ?: 0L
+
+fun clearPreviewCache(context: Context): Long {
+    var freed = 0L
+    context.cacheDir.listFiles { f -> f.isFile && f.name.startsWith(CACHE_PREFIX) }?.forEach { file ->
+        val size = file.length()
+        if (file.delete()) freed += size
+    }
+    return freed
+}
+
 fun flattenOnChecker(rgba: ByteArray, width: Int, height: Int, cell: Float): Boolean {
     val size = cell.coerceAtLeast(1f)
     var translucent = false

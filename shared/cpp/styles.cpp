@@ -2621,6 +2621,21 @@ bool Shared(const LayerEffect& e) { return e.toChildren && !e.hidden && !MotionE
 bool InheritEffects(const std::vector<Layer>& layers, std::vector<Layer>* out) {
     if (std::none_of(layers.begin(), layers.end(), [](const Layer& l) { return std::any_of(l.effects.begin(), l.effects.end(), Shared); }))
         return false;
+    bool needed = false;
+    for (const Layer& l : layers) {
+        int64_t up = l.parent;
+        for (int depth = 0; up != 0 && up != l.id && depth < kMaxParentDepth; depth++) {
+            auto parent = std::find_if(layers.begin(), layers.end(), [&](const Layer& p) { return p.id == up; });
+            if (parent == layers.end()) break;
+            if (std::any_of(parent->effects.begin(), parent->effects.end(), Shared)) {
+                needed = true;
+                break;
+            }
+            up = parent->parent;
+        }
+        if (needed) break;
+    }
+    if (!needed) return false;
     *out = layers;
     for (Layer& l : *out) {
         int64_t up = l.parent;

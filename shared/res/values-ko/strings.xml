@@ -3528,4 +3528,8 @@
     <string name="style_options">스타일 붙여넣기 옵션</string>
     <string name="style_locked">대상 레이어가 잠겨 있습니다</string>
     <string name="settings_computer_layout">키보드 또는 마우스 사용 시 컴퓨터 레이아웃</string>
+    <string name="structure_adjustment_layer">Adjustment</string>
+    <string name="model_layer_adjustment">Adjustment Layer</string>
+    <string name="settings_clear_preview_cache">Clear preview cache</string>
+    <string name="settings_clear_preview_cache_title">Clear preview cache?</string>
 </resources>

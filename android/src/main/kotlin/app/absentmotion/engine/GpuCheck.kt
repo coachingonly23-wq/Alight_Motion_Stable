@@ -177,7 +177,7 @@ internal class GpuCheck(private val context: Context) {
         private const val ARM = 0x13B5
         private const val IMAGINATION = 0x1010
         private const val QUALCOMM = 0x5143
-        private val GlitchyAdreno = Regex("""Adreno\s*(?:\(TM\)\s*)?735\b""")
+        private val GlitchyAdreno = Regex("""Adreno\s*(?:\(TM\)\s*)?(610|612|735)\b""")
         private val SlowMali = Regex("""^Mali-(G31|G51|G52|T\d+)\b""")
         private val NewPowerVr = Regex("""^PowerVR [D-Z]-Series""")
 

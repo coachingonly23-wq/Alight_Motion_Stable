@@ -9,7 +9,12 @@ fun Layer.withEffect(index: Int, change: (XmlNode) -> XmlNode): Layer {
     }))
 }
 
-fun Layer.addEffect(effect: XmlNode) = copy(node = node.copy(children = node.children + effect.with("gen", null)))
+fun Layer.addEffect(effect: XmlNode): Layer {
+    val next = effect.with("gen", null).let {
+        if (kind == "nullobj" && it["id"] != "absent.backdrop" && it["applyToChildren"] == null) it.applyingToChildren(true) else it
+    }
+    return copy(node = node.copy(children = node.children + next))
+}
 
 val Layer.takesEffects: Boolean get() = kind != "audio" && kind != "light"
 

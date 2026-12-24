@@ -74,6 +74,7 @@ import app.absentmotion.editor.addCamera
 import app.absentmotion.editor.addLight
 import app.absentmotion.editor.addEmptyGroup
 import app.absentmotion.editor.addModel
+import app.absentmotion.editor.addAdjustmentLayer
 import app.absentmotion.editor.addNull
 import app.absentmotion.editor.alignSelection
 import app.absentmotion.editor.distributeSelection
@@ -193,7 +194,7 @@ internal fun ObjectPage(state: EditorState, modifier: Modifier) {
 @Composable
 private fun ObjectTiles(state: EditorState, reading: Boolean, pick: () -> Unit, importSvg: () -> Unit, importModel: () -> Unit, speak: () -> Unit) = BoxWithConstraints {
     val tile = Modifier.size(minOf(70.dp, (maxWidth - 44.dp) / 4), 80.dp)
-    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ObjectTile(stringResource(R.string.camera), PanelIcons.Camera, tile, enabled = !state.inGroup) { state.addCamera() }
             ObjectTile(stringResource(R.string.light_layer), PanelIcons.Brightness, tile) { state.addLight() }
@@ -205,6 +206,9 @@ private fun ObjectTiles(state: EditorState, reading: Boolean, pick: () -> Unit, 
             ObjectTile(stringResource(R.string.structure_import_svg), ChromeIcons.ImportSvg, tile, enabled = !reading, onClick = importSvg)
             ObjectTile(stringResource(R.string.structure_3d_model), ChromeIcons.Model3d, tile, enabled = !reading, onClick = importModel)
             ObjectTile(stringResource(R.string.text_to_speech), ChromeIcons.Captions, tile, onClick = speak)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ObjectTile(stringResource(R.string.structure_adjustment_layer), PanelIcons.Effects, tile) { state.addAdjustmentLayer() }
         }
     }
 }

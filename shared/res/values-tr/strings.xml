@@ -3573,4 +3573,8 @@
     <string name="style_options">Stili Yapıştırma Seçenekleri</string>
     <string name="style_locked">Hedef katmanlar kilitli</string>
     <string name="settings_computer_layout">Klavye veya fare ile bilgisayar düzeni</string>
+    <string name="structure_adjustment_layer">Adjustment</string>
+    <string name="model_layer_adjustment">Adjustment Layer</string>
+    <string name="settings_clear_preview_cache">Clear preview cache</string>
+    <string name="settings_clear_preview_cache_title">Clear preview cache?</string>
 </resources>

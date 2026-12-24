@@ -472,17 +472,12 @@ class AppSettings(private val context: Context) {
         get() = weeklyBackupState
         set(value) { weeklyBackupState = value; prefs.edit().putBoolean("weeklyBackup", value).apply() }
 
-    private var checkUpdatesState by mutableStateOf(prefs.getBoolean("checkUpdates", true))
-    private var updatesAskedState by mutableStateOf(prefs.getBoolean("updatesAsked", false))
+    val checkUpdates: Boolean get() = false
+    val updatesAsked: Boolean get() = true
+    val autoUpdateCheck: Boolean get() = false
 
-    val checkUpdates: Boolean get() = checkUpdatesState
-    val updatesAsked: Boolean get() = updatesAskedState
-    val autoUpdateCheck: Boolean get() = updatesAskedState && checkUpdatesState
-
-    fun chooseUpdates(on: Boolean) {
-        checkUpdatesState = on
-        updatesAskedState = true
-        prefs.edit().putBoolean("checkUpdates", on).putBoolean("updatesAsked", true).apply()
+    fun chooseUpdates(@Suppress("UNUSED_PARAMETER") on: Boolean) {
+        prefs.edit().putBoolean("checkUpdates", false).putBoolean("updatesAsked", true).apply()
     }
 
     private var newestVersionState by mutableStateOf(prefs.getString("newestVersion", null))

@@ -102,6 +102,36 @@ fun EditorState.addNull() = addAndSelect(
     ),
 )
 
+fun EditorState.addAdjustmentLayer() {
+    val halfW = scene.width / 2f
+    val halfH = scene.height / 2f
+    val attrs = newLayerAttrs(numbered(AppText.get(R.string.model_layer_adjustment)))
+    attrs["s"] = ".rect"
+    attrs["fillType"] = "color"
+    attrs["mediaFillMode"] = "fill"
+    val backdrop = XmlNode(
+        "effect",
+        mapOf("id" to "absent.backdrop"),
+        listOf(
+            XmlNode("property", mapOf("name" to "mix", "type" to "float", "value" to "0")),
+            XmlNode("property", mapOf("name" to "mask", "type" to "bool", "value" to "true")),
+            XmlNode("property", mapOf("name" to "spill", "type" to "bool", "value" to "false")),
+        ),
+    )
+    addAndSelect(
+        XmlNode(
+            "shape",
+            attrs,
+            listOf(
+                XmlNode("transform", children = listOf(XmlNode("location", mapOf("value" to formatFloats(floatArrayOf(halfW, halfH, 0f)))))),
+                XmlNode("property", mapOf("name" to "size", "type" to "vec2", "value" to formatFloats(floatArrayOf(halfW, halfH)))),
+                XmlNode("fillColor", mapOf("value" to "#ffffffff")),
+                backdrop,
+            ),
+        ),
+    )
+}
+
 fun EditorState.addModel(uri: String, name: String) {
     fun value(name: String, v: Float) = XmlNode("property", mapOf("name" to name, "type" to "float", "value" to formatFloats(floatArrayOf(v))))
     addAndSelect(

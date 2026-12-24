@@ -1587,6 +1587,7 @@
     <string name="a11y_keep_proportions">Keep the proportions</string>
     <string name="a11y_backspace">Backspace</string>
     <string name="structure_null">Null</string>
+    <string name="structure_adjustment_layer">Adjustment</string>
     <string name="structure_empty_group">Empty Group</string>
     <string name="structure_asset_project">Asset / Project</string>
     <string name="structure_import_svg">Import SVG</string>
@@ -2263,6 +2264,7 @@
     <string name="shape_name_polyline">Polyline</string>
     <string name="shape_name_path">Path</string>
     <string name="model_layer_null">Null</string>
+    <string name="model_layer_adjustment">Adjustment Layer</string>
     <string name="model_layer_camera">Camera</string>
     <string name="model_layer_group">Group</string>
     <string name="model_layer_drawing">Drawing</string>
@@ -2518,6 +2520,8 @@
     <string name="settings_proxy_20gb" translatable="false">20 GB</string>
     <string name="settings_delete_proxies">Delete proxies</string>
     <string name="settings_delete_proxies_title">Delete proxies?</string>
+    <string name="settings_clear_preview_cache">Clear preview cache</string>
+    <string name="settings_clear_preview_cache_title">Clear preview cache?</string>
     <string name="menu_create_proxy">Create proxy</string>
     <string name="menu_remove_proxy">Remove proxy</string>
     <string name="menu_create_all_proxies">Create proxies for all videos</string>

@@ -479,6 +479,8 @@ internal fun PreviewCopyRows(settings: AppSettings) {
     }
     Divider(16.dp)
     PreviewCopiesRow()
+    Divider(16.dp)
+    ClearPreviewCacheRow()
 }
 
 @Composable
@@ -602,6 +604,29 @@ private fun PreviewCopiesRow() {
         onDismissRequest = { ask = false },
         title = { Text(stringResource(R.string.settings_delete_proxies_title), color = Am.Navy) },
         confirmButton = { DialogPill(stringResource(R.string.delete)) { ask = false; VideoProxies.clear(context) } },
+        dismissButton = { DialogPill(stringResource(R.string.cancel), primary = false) { ask = false } },
+        containerColor = Am.Card,
+    )
+}
+
+@Composable
+private fun ClearPreviewCacheRow() {
+    val context = LocalContext.current
+    var bytes by remember { mutableLongStateOf(0L) }
+    var clearing by remember { mutableStateOf(false) }
+    var ask by remember { mutableStateOf(false) }
+    LaunchedEffect(clearing) {
+        if (clearing) {
+            withContext(Dispatchers.IO) { app.absentmotion.editor.clearPreviewCache(context) }
+            clearing = false
+        }
+        bytes = withContext(Dispatchers.IO) { app.absentmotion.editor.previewCacheBytes(context) }
+    }
+    ActionRow(stringResource(R.string.settings_clear_preview_cache), formatBytes(bytes), chevron = false) { ask = true }
+    if (ask) AppDialog(
+        onDismissRequest = { ask = false },
+        title = { Text(stringResource(R.string.settings_clear_preview_cache_title), color = Am.Navy) },
+        confirmButton = { DialogPill(stringResource(R.string.delete)) { ask = false; clearing = true } },
         dismissButton = { DialogPill(stringResource(R.string.cancel), primary = false) { ask = false } },
         containerColor = Am.Card,
     )

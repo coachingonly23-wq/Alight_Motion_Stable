@@ -76,6 +76,7 @@ JNIEXPORT void JNICALL JNI_FN(nativeDestroy)(JNIEnv*, jclass, jlong engine) {
 }
 
 JNIEXPORT jstring JNICALL JNI_FN(nativeInfo)(JNIEnv* env, jclass, jlong engine) {
+    if (!engine) return env->NewStringUTF("");
     return env->NewStringUTF(engineOf(engine)->info().c_str());
 }
 
@@ -85,6 +86,7 @@ JNIEXPORT jboolean JNICALL JNI_FN(nativeFailed)(JNIEnv*, jclass, jlong engine) {
 
 JNIEXPORT jlong JNICALL JNI_FN(nativeAttach)(JNIEnv* env, jclass, jlong engine, jobject surface,
                                             jboolean forEncoder) {
+    if (!engine || !surface) return 0;
     ANativeWindow* window = ANativeWindow_fromSurface(env, surface);
     if (!window) return 0;
     am::Target* target = engineOf(engine)->attach(window, forEncoder);
@@ -93,14 +95,17 @@ JNIEXPORT jlong JNICALL JNI_FN(nativeAttach)(JNIEnv* env, jclass, jlong engine, 
 }
 
 JNIEXPORT void JNICALL JNI_FN(nativeDetach)(JNIEnv*, jclass, jlong engine, jlong target) {
+    if (!engine || !target) return;
     engineOf(engine)->detach(targetOf(target));
 }
 
 JNIEXPORT jstring JNICALL JNI_FN(nativeTiming)(JNIEnv* env, jclass, jlong engine, jlong target) {
+    if (!engine || !target) return env->NewStringUTF("");
     return env->NewStringUTF(engineOf(engine)->timing(targetOf(target)).c_str());
 }
 
 JNIEXPORT jstring JNICALL JNI_FN(nativeSetScene)(JNIEnv* env, jclass, jlong engine, jbyteArray xml, jboolean keepHeld) {
+    if (!engine || !xml) return env->NewStringUTF("engine missing");
     std::string text((size_t)env->GetArrayLength(xml), '\0');
     env->GetByteArrayRegion(xml, 0, (jsize)text.size(), reinterpret_cast<jbyte*>(text.data()));
     std::string error;
@@ -108,6 +113,7 @@ JNIEXPORT jstring JNICALL JNI_FN(nativeSetScene)(JNIEnv* env, jclass, jlong engi
 }
 
 JNIEXPORT jstring JNICALL JNI_FN(nativeSetSceneFile)(JNIEnv* env, jclass, jlong engine, jbyteArray path, jboolean keepHeld) {
+    if (!engine || !path) return env->NewStringUTF("engine missing");
     std::string filename((size_t)env->GetArrayLength(path), '\0');
     env->GetByteArrayRegion(path, 0, (jsize)filename.size(), reinterpret_cast<jbyte*>(filename.data()));
     if (env->ExceptionCheck()) return nullptr;
@@ -117,22 +123,26 @@ JNIEXPORT jstring JNICALL JNI_FN(nativeSetSceneFile)(JNIEnv* env, jclass, jlong 
 }
 
 JNIEXPORT jstring JNICALL JNI_FN(nativeLoadEffect)(JNIEnv* env, jclass, jlong engine, jbyteArray xml) {
+    if (!engine || !xml) return env->NewStringUTF("engine missing");
     std::string text((size_t)env->GetArrayLength(xml), '\0');
     env->GetByteArrayRegion(xml, 0, (jsize)text.size(), reinterpret_cast<jbyte*>(text.data()));
     return env->NewStringUTF(engineOf(engine)->loadEffect(text).c_str());
 }
 
 JNIEXPORT void JNICALL JNI_FN(nativeForgetHeld)(JNIEnv*, jclass, jlong engine) {
+    if (!engine) return;
     engineOf(engine)->forgetHeld();
 }
 
 JNIEXPORT jint JNICALL JNI_FN(nativeMaxPictureSize)(JNIEnv*, jclass, jlong engine) {
+    if (!engine) return 0;
     return engineOf(engine)->maxPictureSize();
 }
 
 JNIEXPORT jboolean JNICALL JNI_FN(nativeSetPicture)(JNIEnv* env, jclass, jlong engine, jbyteArray uri,
                                                     jlong layerId, jobject bitmap, jobject hardwareBuffer,
                                                     jboolean opaque, jint standard, jint range, jint left, jint top, jint right, jint bottom) {
+    if (!engine || !uri) return false;
     std::string text((size_t)env->GetArrayLength(uri), '\0');
     env->GetByteArrayRegion(uri, 0, (jsize)text.size(), reinterpret_cast<jbyte*>(text.data()));
     if (!bitmap) {
@@ -152,6 +162,7 @@ JNIEXPORT jboolean JNICALL JNI_FN(nativeSetPicture)(JNIEnv* env, jclass, jlong e
 
 JNIEXPORT jboolean JNICALL JNI_FN(nativeSetVideoFrame)(JNIEnv* env, jclass, jlong engine, jbyteArray uri, jlong layerId,
                                                        jlong pts, jobject hardwareBuffer, jint standard, jint range, jint left, jint top, jint right, jint bottom) {
+    if (!engine || !uri || !hardwareBuffer) return false;
     std::string text((size_t)env->GetArrayLength(uri), '\0');
     env->GetByteArrayRegion(uri, 0, (jsize)text.size(), reinterpret_cast<jbyte*>(text.data()));
     return engineOf(engine)->setVideoFrame(text, layerId, pts, AHardwareBuffer_fromHardwareBuffer(env, hardwareBuffer), standard, range, {left, top, right, bottom});

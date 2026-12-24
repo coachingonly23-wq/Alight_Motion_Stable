@@ -6,6 +6,10 @@ on:
       subdir:
         description: Directory to build in, relative to the workspace
         default: '.'
+      include_compat32:
+        description: Also build 32-bit armeabi-v7a compat32 APK (slower)
+        type: boolean
+        default: false
       diagnostic:
         description: Only run the verify job, keep going after failures and repeat the compat unit tests
         type: boolean
@@ -22,54 +26,6 @@ on:
       - 'v*'
 
 jobs:
-  foss-apk:
-    if: ${{ !inputs.diagnostic }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 170
-    container: debian:trixie
-    defaults:
-      run:
-        working-directory: ${{ inputs.subdir || '.' }}
-    env:
-      DEBIAN_FRONTEND: noninteractive
-      ANDROID_HOME: /opt/android-sdk
-      ANDROID_NDK: /opt/android-sdk/ndk/30.0.16248370
-    steps:
-      - name: Install packages
-        working-directory: /
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends git ca-certificates curl unzip xz-utils bzip2 python3 build-essential clang lld ninja-build openjdk-21-jdk-headless
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          submodules: recursive
-          path: ${{ inputs.subdir || '.' }}
-      - name: Install the Android SDK
-        run: |
-          mkdir -p "$ANDROID_HOME/cmdline-tools"
-          curl -fsSL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-          echo '2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258  /tmp/cmdline-tools.zip' | sha256sum -c -
-          unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools
-          mv /tmp/cmdline-tools/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "cmake;3.31.6" "ndk;30.0.16248370"
-      - name: Prepare the source as F-Droid does
-        run: |
-          rm -rf third_party/whisper.cpp/models third_party/whisper.cpp/examples third_party/whisper.cpp/bindings third_party/ncnn/examples third_party/ncnn/benchmark third_party/ncnn/python third_party/ncnn/images
-          echo 'org.gradle.java.home=/usr/lib/jvm/java-21-openjdk-amd64' >> gradle.properties
-      - name: Build Skia
-        run: tools/build_skia.sh
-      - name: Build the foss APK
-        run: ./gradlew :app:assembleFossRelease --no-daemon
-      - name: Check unsigned APK packaging
-        run: python3 tools/apk_check.py --unsigned android/build/outputs/apk/foss/release/*.apk
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: foss-apk
-          path: ${{ inputs.subdir || '.' }}/android/build/outputs/apk/foss/release/*.apk
-      - name: Check the lowest Android version the native libraries need
-        run: python3 tools/api_floor.py android/build/outputs/apk/foss/release/*.apk
-
   compat-apk:
     if: ${{ !inputs.diagnostic }}
     runs-on: ubuntu-latest
@@ -105,14 +61,40 @@ jobs:
         run: |
           rm -rf third_party/whisper.cpp/models third_party/whisper.cpp/examples third_party/whisper.cpp/bindings third_party/ncnn/examples third_party/ncnn/benchmark third_party/ncnn/python third_party/ncnn/images
           echo 'org.gradle.java.home=/usr/lib/jvm/java-21-openjdk-amd64' >> gradle.properties
-      - name: Build Skia for Android 8
+      - id: skia-compat
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ inputs.subdir || '.' }}/third_party/skia
+          key: android-skia-compat-${{ inputs.include_compat32 || false }}-${{ hashFiles('tools/build_skia.sh', 'tools/build_gn.sh', 'tools/skia_sync.py', 'tools/skia-patches/*.patch', 'tools/skia-args.gn') }}
+      - name: Build Skia for Android 8+ (compat)
+        if: steps.skia-compat.outputs.cache-hit != 'true'
         run: |
           tools/build_skia.sh compat
-          tools/build_skia.sh compat32
-      - name: Build the compat APKs
-        run: ./gradlew :app:assembleCompatRelease :app:assembleCompat32Release --no-daemon
+          rm -rf third_party/skia/out/android-arm64-compat/obj
+          if [ "${{ inputs.include_compat32 || false }}" = "true" ]; then
+            tools/build_skia.sh compat32
+            rm -rf third_party/skia/out/android-arm-compat/obj
+          fi
+      - name: Save Skia cache
+        if: steps.skia-compat.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ inputs.subdir || '.' }}/third_party/skia
+          key: ${{ steps.skia-compat.outputs.cache-primary-key }}
+      - name: Build the compat APK
+        run: |
+          if [ "${{ inputs.include_compat32 || false }}" = "true" ]; then
+            ./gradlew -PamTest=true :app:assembleCompatRelease :app:assembleCompat32Release --no-daemon
+          else
+            ./gradlew -PamTest=true :app:assembleCompatRelease --no-daemon
+          fi
       - name: Check unsigned APK packaging
-        run: python3 tools/apk_check.py --unsigned android/build/outputs/apk/compat/release/*.apk android/build/outputs/apk/compat32/release/*.apk
+        run: |
+          if [ "${{ inputs.include_compat32 || false }}" = "true" ]; then
+            python3 tools/apk_check.py --unsigned android/build/outputs/apk/compat/release/*.apk android/build/outputs/apk/compat32/release/*.apk
+          else
+            python3 tools/apk_check.py --unsigned android/build/outputs/apk/compat/release/*.apk
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: compat-apk
@@ -122,63 +104,9 @@ jobs:
       - name: Check that the native libraries load on Android 8
         run: |
           python3 tools/api_floor.py --min 26 android/build/outputs/apk/compat/release/*.apk
-          python3 tools/api_floor.py --abi armeabi-v7a --min 26 android/build/outputs/apk/compat32/release/*.apk
-
-  x86_64-apk:
-    if: ${{ !inputs.diagnostic }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 170
-    container: debian:trixie
-    defaults:
-      run:
-        working-directory: ${{ inputs.subdir || '.' }}
-    env:
-      DEBIAN_FRONTEND: noninteractive
-      ANDROID_HOME: /opt/android-sdk
-      ANDROID_NDK: /opt/android-sdk/ndk/30.0.16248370
-    steps:
-      - name: Install packages
-        working-directory: /
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends git ca-certificates curl unzip xz-utils bzip2 python3 build-essential clang lld ninja-build openjdk-21-jdk-headless
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          submodules: recursive
-          path: ${{ inputs.subdir || '.' }}
-      - name: Install the Android SDK
-        run: |
-          mkdir -p "$ANDROID_HOME/cmdline-tools"
-          curl -fsSL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-          echo '2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258  /tmp/cmdline-tools.zip' | sha256sum -c -
-          unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools
-          mv /tmp/cmdline-tools/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "cmake;3.31.6" "ndk;30.0.16248370"
-      - name: Prepare the source as F-Droid does
-        run: |
-          rm -rf third_party/whisper.cpp/models third_party/whisper.cpp/examples third_party/whisper.cpp/bindings third_party/ncnn/examples third_party/ncnn/benchmark third_party/ncnn/python third_party/ncnn/images
-          echo 'org.gradle.java.home=/usr/lib/jvm/java-21-openjdk-amd64' >> gradle.properties
-      - name: Build Skia for x86_64
-        run: |
-          tools/build_skia.sh x64
-          tools/build_skia.sh compat-x64
-      - name: Build the x86_64 APKs
-        run: |
-          ./gradlew -PamAbi=x86_64 :app:assembleFossRelease :app:assembleCompatRelease --no-daemon
-          for apk in android/build/outputs/apk/foss/release/*.apk android/build/outputs/apk/compat/release/*.apk; do mv "$apk" "${apk%-release*}-x86_64-release${apk##*-release}"; done
-      - name: Check unsigned APK packaging
-        run: python3 tools/apk_check.py --unsigned android/build/outputs/apk/foss/release/*.apk android/build/outputs/apk/compat/release/*.apk
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: x86_64-apk
-          path: |
-            ${{ inputs.subdir || '.' }}/android/build/outputs/apk/foss/release/*.apk
-            ${{ inputs.subdir || '.' }}/android/build/outputs/apk/compat/release/*.apk
-      - name: Check the lowest Android version the native libraries need
-        run: |
-          python3 tools/api_floor.py --abi x86_64 android/build/outputs/apk/foss/release/*.apk
-          python3 tools/api_floor.py --abi x86_64 --min 26 android/build/outputs/apk/compat/release/*.apk
+          if [ "${{ inputs.include_compat32 || false }}" = "true" ]; then
+            python3 tools/api_floor.py --abi armeabi-v7a --min 26 android/build/outputs/apk/compat32/release/*.apk
+          fi
 
   verify:
     runs-on: ubuntu-latest

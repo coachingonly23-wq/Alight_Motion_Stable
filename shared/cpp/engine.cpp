@@ -290,6 +290,7 @@ private:
     bool fNoGrab = false;
     bool fCameraView = true;
     bool fAccurateBlur = false;
+    std::mutex fSemaphoreMutex;
     std::vector<VkSemaphore> fFailedSemaphores;
     std::vector<VkSemaphore> fSpareSemaphores;
 
@@ -347,6 +348,7 @@ private:
     std::unique_ptr<skgpu::graphite::Context> fGraphite;
     std::unique_ptr<skgpu::graphite::Recorder> fRecorder;
     struct DeadTexture { skgpu::graphite::BackendTexture texture; AHardwareBuffer* buffer; };
+    std::mutex fDeadTextureMutex;
     std::vector<DeadTexture> fDeadTextures;
     struct ImportedTexture {
         uint64_t id;
@@ -665,8 +667,15 @@ EngineImpl::~EngineImpl() {
         fGraphite.reset();
         this->deleteDeadTextures(cleanup.get());
     }
-    for (VkSemaphore sem : fFailedSemaphores) vkDestroySemaphore(fDevice, sem, nullptr);
-    for (VkSemaphore sem : fSpareSemaphores) vkDestroySemaphore(fDevice, sem, nullptr);
+    std::vector<VkSemaphore> failedSems;
+    std::vector<VkSemaphore> spareSems;
+    {
+        std::lock_guard<std::mutex> lock(fSemaphoreMutex);
+        failedSems.swap(fFailedSemaphores);
+        spareSems.swap(fSpareSemaphores);
+    }
+    for (VkSemaphore sem : failedSems) vkDestroySemaphore(fDevice, sem, nullptr);
+    for (VkSemaphore sem : spareSems) vkDestroySemaphore(fDevice, sem, nullptr);
     if (fGanesh) {
         this->syncGpu();
         if (fGpuFailed) fGanesh->abandonContext();
@@ -690,12 +699,16 @@ EngineImpl::~EngineImpl() {
 }
 
 void EngineImpl::deleteDeadTextures(skgpu::graphite::Recorder* cleanup) {
-    for (const auto& tex : fDeadTextures) {
+    std::vector<DeadTexture> dead;
+    {
+        std::lock_guard<std::mutex> lock(fDeadTextureMutex);
+        dead.swap(fDeadTextures);
+    }
+    for (const auto& tex : dead) {
         if (cleanup) cleanup->deleteBackendTexture(tex.texture);
         else fGraphite->deleteBackendTexture(tex.texture);
         AHardwareBuffer_release(tex.buffer);
     }
-    fDeadTextures.clear();
 }
 
 void EngineImpl::syncGpu() {
@@ -921,6 +934,7 @@ void EngineImpl::forgetImported(const MediaKey& key) {
     fImported.erase(found);
     for (auto& imported : held) {
         imported.image.reset();
+        std::lock_guard<std::mutex> lock(fDeadTextureMutex);
         fDeadTextures.push_back(imported.held);
     }
 }
@@ -978,7 +992,10 @@ sk_sp<SkImage> EngineImpl::importFrame(AHardwareBuffer* buffer, bool opaque, int
         for (auto t = cache.begin(); t != cache.end();) {
             if (tick - t->used <= 2 * kImportedPerMedia) { ++t; continue; }
             t->image.reset();
-            fDeadTextures.push_back(t->held);
+            {
+                std::lock_guard<std::mutex> lock(fDeadTextureMutex);
+                fDeadTextures.push_back(t->held);
+            }
             t = cache.erase(t);
         }
         auto hit = std::find_if(cache.begin(), cache.end(), [&](const ImportedTexture& t) {
@@ -994,7 +1011,10 @@ sk_sp<SkImage> EngineImpl::importFrame(AHardwareBuffer* buffer, bool opaque, int
                     return a.used < b.used;
                 });
                 oldest->image.reset();
-                fDeadTextures.push_back(oldest->held);
+                {
+                    std::lock_guard<std::mutex> lock(fDeadTextureMutex);
+                    fDeadTextures.push_back(oldest->held);
+                }
                 cache.erase(oldest);
             }
             cache.push_back({id, colorStandard, yuv, skgpu::graphite::BackendTextures::GetVkImageLayout(tex),
@@ -1031,7 +1051,10 @@ sk_sp<SkImage> EngineImpl::importFrame(AHardwareBuffer* buffer, bool opaque, int
             fRecorder.get(), tex, alpha, SkColorSpace::MakeSRGB(),
             [](void* context) {
                 auto* release = static_cast<Release*>(context);
-                release->engine->fDeadTextures.push_back({release->tex, release->buffer});
+                {
+                    std::lock_guard<std::mutex> lock(release->engine->fDeadTextureMutex);
+                    release->engine->fDeadTextures.push_back({release->tex, release->buffer});
+                }
                 delete release;
             },
             new Release{this, tex, buffer});
@@ -1133,6 +1156,14 @@ bool EngineImpl::setPicture(const std::string& uri, int64_t layerId, AHardwareBu
     return true;
 }
 
+static bool LowMemoryDevice() {
+    static const bool low = [] {
+        const long pages = sysconf(_SC_PHYS_PAGES), page = sysconf(_SC_PAGE_SIZE);
+        return pages > 0 && page > 0 && (uint64_t)pages * (uint64_t)page < kSmallMemoryBytes;
+    }();
+    return low || MemoryTight();
+}
+
 bool EngineImpl::setVideoFrame(const std::string& uri, int64_t layerId, int64_t pts, AHardwareBuffer* buffer, int colorStandard, int colorRange, const FrameCrop& crop) {
     const auto start = std::chrono::steady_clock::now();
     const auto key = std::make_pair(uri, layerId);
@@ -1142,7 +1173,22 @@ bool EngineImpl::setVideoFrame(const std::string& uri, int64_t layerId, int64_t 
     if (!image) return false;
     __android_log_print(ANDROID_LOG_INFO, "AMInterp", "import pts=%" PRId64 " size=%dx%d ms=%.2f", pts, image->width(),
                         image->height(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
-    fVideoFrames[{uri, layerId}].frames[pts] = std::move(image);
+    auto& video = fVideoFrames[{uri, layerId}];
+    video.frames[pts] = std::move(image);
+    const size_t maxFrames = LowMemoryDevice() ? 8u : 16u;
+    while (video.frames.size() > maxFrames) {
+        auto farthest = video.frames.begin();
+        uint64_t best = 0;
+        for (auto it = video.frames.begin(); it != video.frames.end(); ++it) {
+            const uint64_t dist = pts > it->first ? uint64_t(pts) - uint64_t(it->first) : uint64_t(it->first) - uint64_t(pts);
+            if (dist >= best) {
+                best = dist;
+                farthest = it;
+            }
+        }
+        if (farthest->first == pts) break;
+        video.frames.erase(farthest);
+    }
     return true;
 }
 
@@ -1206,6 +1252,21 @@ sk_sp<SkImage> EngineImpl::flowFor(VideoFrames& video, int64_t a, int64_t b, con
     FlowStats stats;
     auto flow = EstimateFlow(this->gpuContext(), video.frames[a], video.frames[b], params, &stats);
     if (!flow) return nullptr;
+    const size_t maxFlows = LowMemoryDevice() ? 6u : 16u;
+    while (video.flows.size() >= maxFlows) {
+        auto farthest = video.flows.begin();
+        uint64_t best = 0;
+        for (auto it = video.flows.begin(); it != video.flows.end(); ++it) {
+            const uint64_t da = a > it->first.first ? uint64_t(a) - uint64_t(it->first.first) : uint64_t(it->first.first) - uint64_t(a);
+            const uint64_t db = b > it->first.second ? uint64_t(b) - uint64_t(it->first.second) : uint64_t(it->first.second) - uint64_t(b);
+            const uint64_t dist = std::max(da, db);
+            if (dist >= best) {
+                best = dist;
+                farthest = it;
+            }
+        }
+        video.flows.erase(farthest);
+    }
     video.flows[{a, b}] = flow;
     __android_log_print(ANDROID_LOG_INFO, "AMInterp",
                         "flow a=%" PRId64 " b=%" PRId64 " size=%dx%d field=%dx%d levels=%d fuse=%d passes=%d recordings=1 estimate=%.2f "
@@ -1422,7 +1483,10 @@ SkSurface* EngineImpl::bufferSurface(AHardwareBuffer* buffer) {
             fRecorder.get(), tex, SkColorSpace::MakeSRGB(), &props,
             [](void* context) {
                 auto* release = static_cast<Release*>(context);
-                release->engine->fDeadTextures.push_back({release->tex, release->buffer});
+                {
+                    std::lock_guard<std::mutex> lock(release->engine->fDeadTextureMutex);
+                    release->engine->fDeadTextures.push_back({release->tex, release->buffer});
+                }
                 delete release;
             },
             new Release{this, tex, buffer});
@@ -1815,10 +1879,14 @@ int EngineImpl::frame(Target* target, int64_t presentTimeNs, bool sync,
 
     VkSemaphore acquired = VK_NULL_HANDLE;
     VkResult r = VK_SUCCESS;
-    if (fBackend == Backend::kGraphite && !fSpareSemaphores.empty()) {
-        acquired = fSpareSemaphores.back();
-        fSpareSemaphores.pop_back();
-    } else {
+    if (fBackend == Backend::kGraphite) {
+        std::lock_guard<std::mutex> lock(fSemaphoreMutex);
+        if (!fSpareSemaphores.empty()) {
+            acquired = fSpareSemaphores.back();
+            fSpareSemaphores.pop_back();
+        }
+    }
+    if (acquired == VK_NULL_HANDLE) {
         VkSemaphoreCreateInfo semInfo = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         r = vkCreateSemaphore(fDevice, &semInfo, nullptr, &acquired);
         if (r != VK_SUCCESS) return r;
@@ -1879,8 +1947,11 @@ int EngineImpl::frame(Target* target, int64_t presentTimeNs, bool sync,
         info.fFinishedContext = new Finish{this, fDevice, acquired};
         info.fFinishedProc = [](skgpu::graphite::GpuFinishedContext context, skgpu::CallbackResult result) {
             auto* finish = static_cast<Finish*>(context);
-            if (result == skgpu::CallbackResult::kSuccess) finish->engine->fSpareSemaphores.push_back(finish->semaphore);
-            else finish->engine->fFailedSemaphores.push_back(finish->semaphore);
+            {
+                std::lock_guard<std::mutex> lock(finish->engine->fSemaphoreMutex);
+                if (result == skgpu::CallbackResult::kSuccess) finish->engine->fSpareSemaphores.push_back(finish->semaphore);
+                else finish->engine->fFailedSemaphores.push_back(finish->semaphore);
+            }
             delete finish;
         };
         auto status = fGraphite->insertRecording(info);

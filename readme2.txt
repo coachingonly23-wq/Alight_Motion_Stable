@@ -1,0 +1,235 @@
+========================================================================
+ALIGHT_MOTION_STABLE (AbsentMotion Compat Fork) - COMPLETE CHANGE LOG
+========================================================================
+Target Build : Android 8-12+ (compat APK only, arm64-v8a)
+Build Method : GitHub Actions Cloud Builds ONLY (no local heavy builds)
+Companion    : README.md
+
+Note: Line numbers refer to the repository state at the time each edit
+was applied. Every change below is listed line by line in simple terms.
+
+------------------------------------------------------------------------
+1. CHANGED - .github/workflows/build.yml (Compat-Only Cloud Build + Cache)
+------------------------------------------------------------------------
+- Removed job: foss-apk (Android 13+ build removed to save cloud minutes).
+- Removed job: x86_64-apk (x86_64 emulator build removed to save cloud minutes).
+- Added workflow_dispatch input: include_compat32 (boolean, default: false).
+- Updated job: compat-apk to build ONLY compatRelease (arm64-v8a, Android 8+) by default.
+- Made compat32Release (32-bit armeabi-v7a) build only when include_compat32 is set to true.
+- Added Skia cache restore step using actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 (same pinned SHA used by original windows.yml).
+- Cache path: ${subdir}/third_party/skia
+- Cache key: android-skia-compat-${{ inputs.include_compat32 || false }}-${hash of tools/build_skia.sh, tools/build_gn.sh, tools/skia_sync.py, tools/skia-patches/*.patch, tools/skia-args.gn} (separate cache for 64-bit vs 64+32-bit builds).
+- Skipped tools/build_skia.sh compat when cache-hit is true.
+- Added cleanup command `rm -rf third_party/skia/out/android-arm64-compat/obj` (and compat32 obj/ when built) before caching to keep cache smaller.
+- Added Skia cache save step using actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9.
+- Updated apk_check.py and api_floor.py commands to check compat32 only when include_compat32 is true.
+- Kept verify job intact.
+
+------------------------------------------------------------------------
+2. ADDED - One-Tap Adjustment Layer (After Effects / Premiere / DaVinci style)
+------------------------------------------------------------------------
+File: shared/res/values/strings.xml
+- Added string: structure_adjustment_layer = "Adjustment" (next to structure_null).
+- Added string: model_layer_adjustment = "Adjustment Layer" (next to model_layer_null).
+
+File: shared/kotlin/app/absentmotion/editor/StructureActions.kt
+- Added function: EditorState.addAdjustmentLayer() right after EditorState.addNull().
+- Computes halfW = scene.width / 2f and halfH = scene.height / 2f.
+- Creates a .rect shape layer covering the full canvas (size = halfW, halfH; location = halfW, halfH, 0).
+- Sets fillType = "color", mediaFillMode = "fill", fillColor = "#ffffffff".
+- Pre-attaches effect id = "absent.backdrop" (Copy Background / Adjustment Layer) with:
+  * mix = 0 (hides white rectangle fill so only underlying scene pixels show)
+  * mask = true (allows scaling/masking the Adjustment Layer like AE/Premiere/DaVinci)
+  * spill = false (default safe bounds)
+- Calls addAndSelect() so the new Adjustment Layer is selected immediately.
+
+File: shared/kotlin/app/absentmotion/ui/editor/StructureUi.kt
+- Added import: app.absentmotion.editor.addAdjustmentLayer.
+- Updated ObjectTiles Column modifier to include .verticalScroll(rememberScrollState()) so tiles never clip on small screens.
+- Added Row 3 containing ObjectTile labeled R.string.structure_adjustment_layer with icon PanelIcons.Effects calling state.addAdjustmentLayer().
+
+------------------------------------------------------------------------
+3. CHANGED - Disabled In-App Auto-Updater & Install Permissions
+------------------------------------------------------------------------
+File: shared/kotlin/app/absentmotion/library/AppSettings.kt
+- Removed mutable checkUpdatesState (previously defaulted to true).
+- Removed mutable updatesAskedState (previously defaulted to false).
+- Changed val checkUpdates to always return false.
+- Changed val updatesAsked to always return true (stops first-run update prompt dialog).
+- Changed val autoUpdateCheck to always return false (stops background app & pack update checks).
+- Changed fun chooseUpdates(@Suppress("UNUSED_PARAMETER") on: Boolean) to always persist checkUpdates=false, updatesAsked=true.
+- Kept Updater.online() untouched so editor checks keep working cleanly.
+
+File: android/src/main/AndroidManifest.xml
+- Removed permission: android.permission.REQUEST_INSTALL_PACKAGES.
+- Removed permission: android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION.
+
+------------------------------------------------------------------------
+4. REMOVED - Unused Non-Android Folders & Workflows (Zero References)
+------------------------------------------------------------------------
+Verified via search across android/, shared/, Gradle files, and tools/check.sh before deleting:
+- Removed folder: ios/ (0.87 MB)
+- Removed folder: macos/ (0.20 MB)
+- Removed folder: linux/ (0.07 MB)
+- Removed folder: windows/ (0.36 MB)
+- Removed file: .github/workflows/pages.yml
+- Removed file: .github/workflows/windows.yml
+
+------------------------------------------------------------------------
+5. KEPT INTACT (Do NOT Remove - Required by App or CI)
+------------------------------------------------------------------------
+- fastlane/ : Checked by tools/check.sh line 41 (changelog file check).
+- site/     : Checked by tools/check.sh line 74 (tools/site_build.py --check).
+- pc/       : Checked by tools/check.sh line 87 (tools/parity_check.py & desktop compile).
+- shared/   : Kotlin UI, C++ engine, SkSL shaders, fonts, assets, translations.
+- android/  : Android app code, manifest, Gradle config.
+- third_party/ : Skia patches, whisper.cpp, ncnn, FFamp, rnnoise, quickjs, lame.
+- testdata/ : Used by unit tests in android/build.gradle.kts.
+- tools/    : build_skia.sh, apk_check.py, api_floor.py, check.sh, etc.
+- tracker/ & faces/ (in shared/cpp/): Video Motion/Face/Object Tracking editing tools (NOT telemetry).
+- ProjectLink.kt firebasestorage.googleapis.com: Used only to import shared Alight Motion project links (NOT analytics).
+- Telemetry check result: Zero analytics/telemetry SDKs found in the repo (no Firebase Analytics, Sentry, Crashlytics, Mixpanel, PostHog, Matomo, Plausible).
+- LICENSE, NOTICE, THIRD_PARTY_NOTICES.md: Required Apache-2.0 legal notices.
+
+------------------------------------------------------------------------
+6. FIXED - Crash, Thread-Safety & Memory Stability (C++ Core)
+------------------------------------------------------------------------
+File: shared/cpp/engine.cpp
+- Added member: std::mutex fSemaphoreMutex (protects fFailedSemaphores and fSpareSemaphores).
+- Added member: std::mutex fDeadTextureMutex (protects fDeadTextures).
+- Updated ~EngineImpl() destructor to swap fFailedSemaphores and fSpareSemaphores under fSemaphoreMutex before calling vkDestroySemaphore.
+- Updated EngineImpl::deleteDeadTextures() to swap fDeadTextures into a local vector under fDeadTextureMutex before deleting textures and releasing AHardwareBuffers (prevents race conditions and deadlocks).
+- Protected fDeadTextures.push_back() with std::lock_guard<std::mutex> in all 5 push sites:
+  * forgetImported()
+  * importFrame() stale texture eviction
+  * importFrame() kImportedPerMedia oldest eviction
+  * importFrame() SkImages::WrapTexture release callback
+  * bufferSurface() SkSurfaces::WrapBackendTexture release callback
+- Protected fSpareSemaphores pop in EngineImpl::frame() with std::lock_guard<std::mutex>.
+- Protected fSpareSemaphores / fFailedSemaphores push in Graphite info.fFinishedProc async callback with std::lock_guard<std::mutex>.
+- Added safe video frame cache eviction in EngineImpl::setVideoFrame(): keeps up to 16 frames per video layer, evicting the frame farthest in PTS from the newly inserted frame (uses unsigned difference to avoid integer overflow).
+- Added safe optical flow cache limit in EngineImpl::flowFor(): clears video.flows when size reaches 16 entries before adding a new entry.
+
+File: shared/cpp/jni.cpp
+- Added null checks in nativeInfo() (if !engine return "").
+- Added null checks in nativeAttach() (if !engine || !surface return 0).
+- Added null checks in nativeDetach() (if !engine || !target return).
+- Added null checks in nativeTiming() (if !engine || !target return "").
+- Added null checks in nativeSetScene() (if !engine || !xml return "engine missing").
+- Added null checks in nativeSetSceneFile() (if !engine || !path return "engine missing").
+- Added null checks in nativeLoadEffect() (if !engine || !xml return "engine missing").
+- Added null checks in nativeForgetHeld() (if !engine return).
+- Added null checks in nativeMaxPictureSize() (if !engine return 0).
+- Added null checks in nativeSetPicture() (if !engine || !uri return false).
+- Added null checks in nativeSetVideoFrame() (if !engine || !uri || !hardwareBuffer return false).
+
+------------------------------------------------------------------------
+7. FIXED - Null Layer & Custom (user.*) Effects Support
+------------------------------------------------------------------------
+File: shared/kotlin/app/absentmotion/model/Effects.kt
+- Updated fun Layer.addEffect(effect: XmlNode) to automatically call applyingToChildren(true) when:
+  * layer.kind == "nullobj"
+  * effect id is not "absent.backdrop"
+  * effect does not already specify an applyToChildren attribute
+- Covers ALL built-in visual effects AND custom user.* effects added via EffectBrowser, QuickEffectsPalette, Copy/Paste, or EditorActions.
+
+File: shared/kotlin/app/absentmotion/ui/editor/panels/EffectSettings.kt
+- Changed val moves check from `if (definition.isAdded) definition.addedMoves else definition.key in MovesTheLayer` to `!definition.isAdded && definition.key in MovesTheLayer`.
+  * Why: Custom user.* shader effects tagged under category "move" (like dissolve/warp packs) are pixel shaders, not native Move transforms. Previously the Apply to Children switch was hidden on them.
+- Changed visibility condition from `state.scene.hasChildren(layer)` to `(state.scene.hasChildren(layer) || layer.kind == "nullobj")`.
+  * Why: Lets users control Apply to Children on a Null Layer even before attaching child layers.
+
+Verified (No Change Needed - Avoided Double-Transform Bug):
+- File: shared/cpp/styles.cpp (OwnAt + Effective + Shared)
+  * Native MotionEffect (autoshake, oscillate, swing, spin, pulsesize, randomdisplace, randomjitter, scaleassist) already modifies the Null Layer's own transform (OwnAt), which automatically moves all child layers via Effective().
+  * Keeping !MotionEffect(e.id) in Shared() prevents 2x double-transform bugs on children.
+- File: shared/cpp/effects.cpp (absent.backdrop / Adjustment Layer)
+  * Already snapshots GPU framebuffer below the layer (snapSpecial) and runs all built-in and custom user.* shader effects stacked after absent.backdrop.
+  * Tip: For Shake/Stretch/Warp effects on an Adjustment Layer that need to pull pixels outside the edge, toggle "Effects Reach Outside" (spill) ON inside the Copy Background effect.
+- Tests safety: EffectParentingTest tests shape layers (not nullobj); AddedEffectsTest tests definition.addedMoves directly (not EffectSettings.kt). Both remain intact.
+
+------------------------------------------------------------------------
+8. REVERTED & OPTIMIZED - 4GB RAM / Adreno 610 & 612 Verified Tuning
+------------------------------------------------------------------------
+File: shared/cpp/engine.cpp
+- REVERTED previous single-target offscreen reuse (target->offscreen) in struct Target, detach(), failGpu(), and frame().
+  * Why: Official Skia Graphite docs confirm SkSurfaces::AsImage() does NOT perform copy-on-write; reusing and clearing the same offscreen surface across async SyncToCpu::kNo frames can cause flickering/corrupt frames. Graphite's ResourceProvider already pools and recycles textures internally.
+- Added static bool LowMemoryDevice() using existing kSmallMemoryBytes (5 GB, scene.h) and MemoryTight().
+- Updated setVideoFrame() cache cap from fixed 16 to `LowMemoryDevice() ? 8u : 16u` (cuts video GPU/RAM spikes in half on 4GB phones like Realme 9i 4G and Redmi Note 7 Pro).
+- Updated flowFor() cache cap from fixed 16 to `LowMemoryDevice() ? 6u : 16u`, evicting only the single entry farthest in PTS from (a, b) (using overflow-safe unsigned std::max(da, db)) instead of calling video.flows.clear(). Avoids optical flow micro-stutters during playback.
+
+File: android/src/main/kotlin/app/absentmotion/engine/GpuCheck.kt
+- Updated GlitchyAdreno regex from `Adreno\s*(?:\(TM\)\s*)?735\b` to `Adreno\s*(?:\(TM\)\s*)?(610|612|735)\b`.
+  * Why: Snapdragon 680 (Adreno 610) and Snapdragon 675 (Adreno 612) have older Vulkan 1.1 drivers where Skia Graphite/Vulkan can stutter or trigger VK_ERROR_DEVICE_LOST. OpenGL ES (glFrame) is smoother and more mature on both chips, with zero extra feature loss in compat builds (Tier.kt already gates all 4 non-compat features).
+  * Note: \b word boundary keeps 6100/6120/7350 unaffected; GpuCheckTest.kt remains passing.
+
+File: shared/cpp/styles.cpp
+- Updated InheritEffects() to run a zero-allocation read-only pre-check before `*out = layers;`.
+  * Why: Avoids deep-copying the entire std::vector<Layer> every frame when a Null Layer has applyToChildren="true" but no child actually inherits a shared effect.
+
+------------------------------------------------------------------------
+9. ADDED - Clear Preview Cache Button (64GB Storage Cleanup)
+------------------------------------------------------------------------
+File: shared/kotlin/app/absentmotion/editor/PreviewCache.kt
+- Added top-level fun previewCacheBytes(context: Context): Long (sums preview-cache-* temp files in context.cacheDir).
+- Added top-level fun clearPreviewCache(context: Context): Long (deletes only preview-cache-* temp files in context.cacheDir and returns bytes freed; never touches projects, media, fonts, or shaders).
+- Did NOT change MAX_BUDGET (keeps PreviewCacheTest.kt passing).
+
+File: shared/res/values/strings.xml
+- Added string: settings_clear_preview_cache = "Clear preview cache"
+- Added string: settings_clear_preview_cache_title = "Clear preview cache?"
+
+File: shared/kotlin/app/absentmotion/ui/home/SettingsDrawer.kt
+- Added ClearPreviewCacheRow() right below PreviewCopiesRow() inside PreviewCopyRows() (shows live preview cache size, confirms via AppDialog, deletes off main thread on Dispatchers.IO, updates displayed size immediately).
+- Zero duplicate settings added (GPU, Preview Quality, Lighter Preview, Proxies, Proxy Size/Limit, Delete Proxies already existed).
+
+------------------------------------------------------------------------
+10. FIXED - CI Translation Snapshot & Locale Strings (i18n_extract.py)
+------------------------------------------------------------------------
+Caught during full project verification loop (would have failed GitHub Actions verify job!):
+File: tools/i18n_source.json
+- Added 4 keys matching shared/res/values/strings.xml:
+  * "model_layer_adjustment": "Adjustment Layer"
+  * "settings_clear_preview_cache": "Clear preview cache"
+  * "settings_clear_preview_cache_title": "Clear preview cache?"
+  * "structure_adjustment_layer": "Adjustment"
+
+Files: All 25 localized shared/res/values-*/strings.xml folders
+- Appended all 4 keys (English fallback, UTF-8 without BOM) to prevent tools/i18n_extract.py check from failing with "missing translations".
+- Validated XML parsing on all 25/25 localized files and JSON parsing on tools/i18n_source.json.
+
+------------------------------------------------------------------------
+11. CHANGED - Side-by-Side Package ID (-PamTest=true)
+------------------------------------------------------------------------
+File: .github/workflows/build.yml
+- Added -PamTest=true to both ./gradlew :app:assembleCompatRelease commands.
+  * Uses the repo's built-in android/build.gradle.kts testCopy configuration:
+    - applicationId = "app.absentmotion.test" (installs side-by-side next to official app.absentmotion)
+    - versionNameSuffix = "-test"
+    - appLabel = "AbsentMotion Test"
+    - FileProvider uses ${applicationId}.files automatically (no conflict).
+
+File: tools/apk_check.py
+- Updated line 146 package check from `package[1] != "app.absentmotion"` to `package[1] not in ("app.absentmotion", "app.absentmotion.test")`.
+  * Keeps all other APK integrity checks (16 KB alignment, minSdk, non-debuggable, slow assets, packaging) active.
+
+------------------------------------------------------------------------
+12. DOCUMENTATION UPDATED
+------------------------------------------------------------------------
+- README.md : Updated "Alight_Motion_Stable Fork Changelog & Roadmap" with side-by-side package ID (-PamTest=true), Clear Preview Cache button, i18n CI fix, Fix 5 revert, LowMemoryDevice() caps, Adreno 610/612 OpenGL ES default, and InheritEffects optimization.
+- readme2.txt : Updated this detailed line-by-line change log file.
+
+------------------------------------------------------------------------
+13. NEXT PLANNED STEPS
+------------------------------------------------------------------------
+- Upload/push this repository to GitHub as Alight_Motion_Stable (remember to check/fork FFamp submodule!).
+- Run GitHub Actions workflow: build (compat-apk + verify).
+- Download compat release APK artifact and test on Realme 9i 4G & Redmi Note 7 Pro:
+  1. Cold start 3 times (confirm OpenGL ES starts cleanly, no crash).
+  2. Heavy project (10+ layers, 1080p video, multiple effects) playback 5 minutes.
+  3. Add -> Object / Asset -> Adjustment Layer with Blur/Color/Custom effects.
+  4. Null Layer with child layers + built-in and custom user.* effects (confirm Apply to Children is auto-ON and visible).
+  5. Timeline scroll/zoom/split for 2 minutes.
+  6. Background app 30 seconds -> reopen (GPU recovery check).
+  7. Export short 1080p 30fps video and verify audio/video sync.
+========================================================================

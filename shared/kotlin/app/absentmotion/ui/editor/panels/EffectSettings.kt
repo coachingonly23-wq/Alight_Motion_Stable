@@ -113,8 +113,8 @@ internal fun EffectSettings(state: EditorState, layer: Layer, instance: XmlNode,
     val enabled = definition.available
     val turn = effectTurn(definition, index)
     if (turn != null && enabled && state.effectIndex == index) TurnHook(state, turn)
-    val moves = if (definition.isAdded) definition.addedMoves else definition.key in MovesTheLayer
-    if (!moves && !(definition.native && definition.category == "repeat") && state.scene.hasChildren(layer)) {
+    val moves = !definition.isAdded && definition.key in MovesTheLayer
+    if (!moves && !(definition.native && definition.category == "repeat") && (state.scene.hasChildren(layer) || layer.kind == "nullobj")) {
         val rail = LocalRail.current
         Row(Modifier.fillMaxWidth().height(if (rail) 46.dp else 38.dp).padding(horizontal = if (rail) 12.dp else 8.dp).alpha(if (enabled) 1f else 0.35f), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.apply_to_children), Modifier.weight(1f), color = Am.OnDark, fontSize = if (rail) 15.sp else 14.sp)

@@ -3663,4 +3663,8 @@
     <string name="style_options">Параметры вставки стиля</string>
     <string name="style_locked">Целевые слои заблокированы</string>
     <string name="settings_computer_layout">Компьютерный интерфейс с клавиатурой или мышью</string>
+    <string name="structure_adjustment_layer">Adjustment</string>
+    <string name="model_layer_adjustment">Adjustment Layer</string>
+    <string name="settings_clear_preview_cache">Clear preview cache</string>
+    <string name="settings_clear_preview_cache_title">Clear preview cache?</string>
 </resources>
