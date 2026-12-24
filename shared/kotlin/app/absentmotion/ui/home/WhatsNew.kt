@@ -76,7 +76,6 @@ import androidx.compose.ui.window.DialogProperties
 import app.absentmotion.R
 import app.absentmotion.library.AppSettings
 import app.absentmotion.platform.Context
-import app.absentmotion.platform.LocalContext
 import app.absentmotion.platform.versionName
 import app.absentmotion.ui.onboarding.ONBOARDING_DONE
 import app.absentmotion.ui.theme.Am
@@ -84,7 +83,6 @@ import app.absentmotion.ui.adaptive.AdaptiveWindow
 import app.absentmotion.ui.adaptive.LocalAdaptiveSpace
 import app.absentmotion.ui.adaptive.adaptiveWindowIsWide
 import kotlinx.coroutines.launch
-import app.absentmotion.ui.HoldName
 
 data class WhatsNewGroup(val title: String, val items: List<String>)
 
@@ -441,19 +439,6 @@ object WhatsNewNotes {
 @Composable
 fun CurrentWhatsNew(@Suppress("UNUSED_PARAMETER") settings: AppSettings, onClose: () -> Unit) {
     LaunchedEffect(Unit) { onClose() }
-}
-
-@Composable
-internal fun ChangelogButton(@Suppress("UNUSED_PARAMETER") settings: AppSettings, @Suppress("UNUSED_PARAMETER") modifier: Modifier = Modifier) {
-    return
-}
-
-@Composable
-internal fun ChangelogIcon(dot: Boolean) {
-    Box(Modifier.size(24.dp)) {
-        Icon(HomeIcons.Notes, stringResource(R.string.update_changelog), Modifier.fillMaxSize(), tint = Am.Navy)
-        if (dot) Box(Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-1).dp).size(8.dp).clip(CircleShape).background(Am.HomeAccent))
-    }
 }
 
 @Composable

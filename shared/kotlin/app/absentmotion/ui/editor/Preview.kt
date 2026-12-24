@@ -226,9 +226,9 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
     var blurSettled by remember { mutableStateOf(false) }
     val blurred = remember(state.scene) { state.scene.node.hasEffect(setOf("absent.motionblur", "absent.shutterblur")) }
     LaunchedEffect(state.scene, blurred) {
-        snapshotFlow { state.timeMs to state.playing }.collectLatest { (_, playing) ->
+        snapshotFlow { if (state.playing) null else state.timeMs }.collectLatest { time ->
             blurSettled = false
-            if (!playing && blurred) { kotlinx.coroutines.delay(300); blurSettled = true }
+            if (time != null && blurred) { kotlinx.coroutines.delay(300); blurSettled = true }
         }
     }
     val baseView = if (size.width > 0) PreviewView(

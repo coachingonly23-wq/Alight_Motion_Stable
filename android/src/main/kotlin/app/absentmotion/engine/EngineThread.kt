@@ -90,6 +90,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
     @Volatile private var requestedView: PreviewView? = null
     @Volatile private var drawing: PreviewView? = null
     @Volatile private var playing = false
+    val isPlaying: Boolean get() = playing
     private val effectCatalog = MutableStateFlow(EffectCatalog(message = AppText.get(R.string.engine_loading_effects)))
     private val effectsFlow = effectCatalog.asStateFlow()
     val effects: StateFlow<EffectCatalog> get() { ensureEffects(); return effectsFlow }
@@ -768,8 +769,9 @@ class EngineThread(private val background: Int, context: Context? = null, privat
             applyPending()
             val v = view ?: return
             val sceneChanged = scene?.node !== renderedScene
-            val exact = mediaScene?.let { videos?.previewReady(it, v.timeMs, playing) } != false
-            if (!sceneChanged && !exact && mediaScene?.let { videos?.previewShown(it, v.timeMs, playing) } == false) return pauseWatch()
+            val videoState = mediaScene?.let { videos?.previewState(it, v.timeMs, playing) } ?: app.absentmotion.media.PREVIEW_VIDEO_READY
+            val exact = videoState == app.absentmotion.media.PREVIEW_VIDEO_READY
+            if (!sceneChanged && videoState == app.absentmotion.media.PREVIEW_VIDEO_WAIT) return pauseWatch()
             if (target != 0L) {
                 val native = engine()
                 if (watchPaused) {

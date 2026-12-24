@@ -6,6 +6,10 @@
 #include <GLES2/gl2ext.h>
 #include <android/hardware_buffer.h>
 
+#include <memory>
+#include <mutex>
+#include <vector>
+
 #include "include/core/SkImage.h"
 
 class GrDirectContext;
@@ -23,9 +27,25 @@ extern FrameDebug gFrameDebug;
 class GlYuv {
 public:
     sk_sp<SkImage> convert(GrDirectContext* context, AHardwareBuffer* buffer, int colorStandard, int colorRange, SkAlphaType alpha);
+    void clearPool();
+    void release();
+
+    struct PooledTexture {
+        GLuint id = 0;
+        int width = 0;
+        int height = 0;
+    };
+
+    struct TexPool {
+        std::mutex mutex;
+        std::vector<PooledTexture> free;
+        bool alive = true;
+    };
 
 private:
     bool setUp();
+    GLuint takeTexture(int width, int height);
+    void trimPool();
     int fState = 0;
     bool fDriver = false;
     GLuint fProgram = 0;
@@ -35,6 +55,7 @@ private:
     GLint fFrame = -1;
     GLint fMatrix = -1;
     GLint fOffset = -1;
+    std::shared_ptr<TexPool> fPool = std::make_shared<TexPool>();
     PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC fClientBuffer = nullptr;
     PFNEGLCREATEIMAGEKHRPROC fCreateImage = nullptr;
     PFNEGLDESTROYIMAGEKHRPROC fDestroyImage = nullptr;

@@ -365,7 +365,7 @@ File: shared/cpp/effects.h & shared/cpp/effects.cpp
 
 File: shared/cpp/engine.cpp
 - In copyFrame(), changed Ganesh SkSurfaces::RenderTarget budget from skgpu::Budgeted::kNo to skgpu::Budgeted::kYes so cropped/scaled video frames reuse Skia's scratch texture pool.
-- In setPicture(), call fEffects.forgetHeldLayer(layerId) when layerId != 0 instead of clearing all layers in fHeld (kept full forgetHeld() for layerId == 0).
+- In setPicture(), when !fPictures.count(key), call fEffects.forgetHeldLayer(layerId) if layerId != 0 instead of clearing all layers in fHeld (kept full forgetHeld() for layerId == 0).
 
 File: android/src/main/kotlin/app/absentmotion/media/VideoLibrary.kt
 - Changed reconcile(request) to return List<Session> closing instead of calling session.close() sequentially inside VideoLibrary.lock.
@@ -379,13 +379,68 @@ File: shared/kotlin/app/absentmotion/media/PreviewVideoStamp.kt
 Note: _PATCH_FOR_GITHUB_V6.zip is cumulative (contains all Build v5 + Build v6 files for applying directly on top of Build v4 commit e4bf4f7ac).
 
 ------------------------------------------------------------------------
-18. DOCUMENTATION UPDATED
+18. BUILD V7 UPDATES (REAL OPENGL TEXTURE POOL & V6 REGRESSION REVERTS)
 ------------------------------------------------------------------------
-- README.md : Updated "Alight_Motion_Stable Fork Changelog & Roadmap" with Build v6 updates.
+File: shared/cpp/gl_yuv.h & shared/cpp/gl_yuv.cpp
+- Added GlYuv::TexPool (mutex-protected free list of up to kMaxFreeTextures = 8 GL_TEXTURE_2D objects keyed by width/height, held via std::shared_ptr so late release procs never touch a dangling this pointer).
+- Replaced per-frame glGenTextures + glTexStorage2D + SkImages::AdoptTextureFrom with takeTexture(width, height) + if (target == 0) guard + SkImages::BorrowTextureFrom(..., ReturnPooledTexture, new BorrowedRelease{...}) + trimPool().
+- Removed the 2 synchronous glGetError() calls added around glTexStorage2D in Build v6 (glCheckFramebufferStatus still guards FBO completeness).
+- Added GlYuv::release() to set alive = false and glDeleteTextures all pooled free textures while GL context is current.
+
+File: shared/cpp/engine.cpp
+- Called fYuv.release() inside ~EngineImpl() inside if (fGanesh) right after syncGpu() and before fGanesh.reset().
+
+File: shared/kotlin/app/absentmotion/media/PreviewVideoStamp.kt
+- Reverted Build v6 forward lookahead limit = 2 back to upstream 1 (firstOrNull { it.isNotEmpty() }) to avoid concurrent MediaCodec VPU/RAM contention on 4 GB phones.
+
+File: android/src/main/kotlin/app/absentmotion/ffamp/Ffamp.kt
+- Reviewed and reverted systemDecodes(track) back to MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(format(track)) != null because decoderNames() bypassed audio format checks and allowed 10-bit H.264/HEVC / SW codecs to skip FFamp.
+
+File: shared/kotlin/app/absentmotion/media/VideoProxies.kt
+- Kept ProxyRules.sameFrames() validation strict, and added src/proxy frame count + maxDiffUs to the AMProxy rejection warning log for diagnosis.
+
+------------------------------------------------------------------------
+18B. BUILD V7 3-AGENT REVIEW FIXES
+------------------------------------------------------------------------
+File: shared/cpp/engine.cpp
+- Simplified Graphite teardown in ~EngineImpl() to fRecorder.reset(); syncGpu(); deleteDeadTextures(); fGraphite.reset(); (Skia 95ee33d7 deletes backend textures directly inside deleteBackendTexture without queueing a task, avoiding an unguarded insertRecording when fGpuFailed == true).
+- Guarded fYuv.release() in ~EngineImpl() and fYuv.clearPool() in EngineImpl::trim() with eglGetCurrentContext() == fContext (prevents wrong-context GL calls and frees VRAM on trim).
+
+File: shared/cpp/gl_yuv.h & shared/cpp/gl_yuv.cpp
+- Added GlYuv::clearPool() (deletes free pooled textures while keeping alive = true).
+- Added if (target == 0) return 0; in takeTexture() right after glGenTextures() to avoid binding/allocating texture 0 on failure.
+- Updated GlYuv::release() to also delete/zero fProgram, fExternal, fFramebuffer, fPoison and reset fFrame/fMatrix/fOffset/fDriver/fState.
+- Reset kTextureBinding | kVertex state if gFrameDebug.poison & 15 ran before EGL_NO_IMAGE_KHR early return.
+
+File: android/src/main/kotlin/app/absentmotion/media/VideoLibrary.kt
+- Fixed TOCTOU race in parkSpareDecoder() by re-checking closed || holds.held || generation != engine.generation inside synchronized(spareLock).
+- Fixed previewState() early return (if (stamp?.uri != uri) return PREVIEW_VIDEO_WAIT) so a mismatched URI with matches == true never returns PREVIEW_VIDEO_READY.
+- Marked sharpRest @Volatile; fixed sharpRest?.cancel() indentation, cancelled sharpRest when request.playing == true, and skipped scheduling sharpRest inside the full-frame catch block.
+
+File: shared/kotlin/app/absentmotion/ui/home/DeskHome.kt & WhatsNew.kt
+- Removed duplicate CircleShape import in DeskHome.kt.
+- Removed unreferenced ChangelogButton / ChangelogIcon stubs and unused LocalContext / HoldName imports in WhatsNew.kt.
+
+File: android/src/main/kotlin/app/absentmotion/media/VideoLibrary.kt & engine/EngineThread.kt
+- Added internal top-level constants PREVIEW_VIDEO_WAIT / PREVIEW_VIDEO_SHOWN / PREVIEW_VIDEO_READY and VideoLibrary.previewState(scene, timeMs, playing) to evaluate scene.videoSamples() once per renderNow() instead of twice (kept previewReady()/previewShown() delegating to it).
+- Exposed EngineThread.isPlaying (backed by @Volatile private var playing).
+
+File: android/src/main/kotlin/app/absentmotion/platform/AndroidPlatform.kt
+- Updated SceneStillCapture to delay(300) then wait while engine.isPlaying (delay(250)) before taking PixelCopy, so playback lag spikes never trigger GPU readbacks AND paused stills still refresh after playback stops.
+
+File: shared/kotlin/app/absentmotion/ui/editor/Preview.kt
+- Changed blurSettled snapshotFlow from state.timeMs to state.playing to if (state.playing) null else state.timeMs to stop cancelling/relaunching a coroutine every frame during playback.
+
+Note: _PATCH_FOR_GITHUB_V7.zip is cumulative (all Build v5 + v6 + v7 files; can be applied directly over e4bf4f7ac or Build v6).
+
+------------------------------------------------------------------------
+19. DOCUMENTATION UPDATED
+------------------------------------------------------------------------
+- README.md : Updated "Alight_Motion_Stable Fork Changelog & Roadmap" with Build v7 updates.
 - readme2.txt : Updated this detailed line-by-line change log file.
 
 ------------------------------------------------------------------------
-19. NEXT PLANNED STEPS
+20. NEXT PLANNED STEPS
 ------------------------------------------------------------------------
 - Upload/push this repository to GitHub as Alight_Motion_Stable (remember to check/fork FFamp submodule!).
 - Run GitHub Actions workflow: build (compat-apk + verify).

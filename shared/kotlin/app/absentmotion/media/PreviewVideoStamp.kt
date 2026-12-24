@@ -26,18 +26,8 @@ internal fun Scene.videoSamples(timeMs: Int, playing: Boolean, warm: Boolean): L
     val frame = frameAt(timeMs)
     val steps = if (playing) listOf(1) else listOf(1, -1)
     val near = steps.flatMap { step ->
-        val limit = if (playing && step > 0) 2 else 1
-        val found = ArrayList<VideoSample>(limit)
-        val seen = HashSet<Long>()
-        for (offset in 1..fps * WARM_MS / 1000) {
-            val target = frame + step * offset
-            if (target < 0) break
-            for (sample in at(frameStart(target), rest)) {
-                if (seen.add(sample.layer.id)) found += sample
-            }
-            if (found.size >= limit) break
-        }
-        found
+        (1..fps * WARM_MS / 1000).asSequence().map { frame + step * it }.takeWhile { it >= 0 }
+            .map { at(frameStart(it), rest) }.firstOrNull { it.isNotEmpty() }.orEmpty()
     }
     return now + near.distinctBy { it.layer.id }.filter { sample -> now.none { it.layer.id == sample.layer.id } }
 }

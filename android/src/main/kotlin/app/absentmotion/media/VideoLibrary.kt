@@ -59,6 +59,10 @@ object DebugFrameInterpolation {
 internal fun videoUnavailable(name: String, failure: Exception): ExportError = (failure as? ExportError)?.takeIf { it.text.id == R.string.media_error_video_unavailable }
     ?: ExportError(txt(R.string.media_error_video_unavailable, listOf("$name:", (failure as? ExportError)?.text ?: txt(R.string.media_error_read_frames))))
 
+internal const val PREVIEW_VIDEO_WAIT = 0
+internal const val PREVIEW_VIDEO_SHOWN = 1
+internal const val PREVIEW_VIDEO_READY = 2
+
 internal class VideoHolds {
     private val holds = java.util.concurrent.atomic.AtomicInteger()
     private val active = java.util.concurrent.atomic.AtomicInteger()
@@ -170,7 +174,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
         }
         var evicted: VideoDecoder? = null
         synchronized(spareLock) {
-            if (closed) {
+            if (closed || holds.held || generation != engine.generation) {
                 evicted = decoder
             } else {
                 spareDecoders.addLast(PooledDecoder(source, version, generation, decoder))
@@ -222,19 +226,23 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
         }
     }
 
-    fun previewReady(scene: Scene, timeMs: Int, playing: Boolean): Boolean =
-        scene.videoSamples(timeMs, playing, warm = false).all { sample ->
-            val uri = sample.layer.mediaFill?.uri
-            uri == null || scene.isMissing(uri) || sessions[sample.layer.id]?.failed == true ||
-                installed[sample.layer.id]?.matches(scene, timeMs, playing) == true
+    fun previewState(scene: Scene, timeMs: Int, playing: Boolean): Int {
+        var ready = true
+        for (sample in scene.videoSamples(timeMs, playing, warm = false)) {
+            val uri = sample.layer.mediaFill?.uri ?: continue
+            if (scene.isMissing(uri) || sessions[sample.layer.id]?.failed == true) continue
+            val stamp = installed[sample.layer.id]
+            if (stamp?.uri != uri) return PREVIEW_VIDEO_WAIT
+            if (!stamp.matches(scene, timeMs, playing)) ready = false
         }
+        return if (ready) PREVIEW_VIDEO_READY else PREVIEW_VIDEO_SHOWN
+    }
+
+    fun previewReady(scene: Scene, timeMs: Int, playing: Boolean): Boolean =
+        previewState(scene, timeMs, playing) == PREVIEW_VIDEO_READY
 
     fun previewShown(scene: Scene, timeMs: Int, playing: Boolean): Boolean =
-        scene.videoSamples(timeMs, playing, warm = false).all { sample ->
-            val uri = sample.layer.mediaFill?.uri
-            uri == null || scene.isMissing(uri) || sessions[sample.layer.id]?.failed == true ||
-                installed[sample.layer.id]?.uri == uri
-        }
+        previewState(scene, timeMs, playing) != PREVIEW_VIDEO_WAIT
 
     fun refresh() { latest?.let { requests.trySend(it) } }
 
@@ -323,7 +331,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
         private val decoderLock = Mutex()
         private val queue = Channel<Triple<Request, VideoSample, Boolean>>(Channel.CONFLATED)
         private var sharpJob: Job? = null
-        private var sharpRest: Job? = null
+        @Volatile private var sharpRest: Job? = null
         private var decoder: VideoDecoder? = null
         private var sharp: VideoDecoder? = null
         private var publishedSharp = false
@@ -355,15 +363,17 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
                     if (paused || stopped) continue
                     if (full) {
                         if (latest !== request) { latest?.let { requests.trySend(it) }; continue }
-                        try { decode(request, layer, exact = false, full = true) }
-                        catch (e: CancellationException) { throw e }
+                        try {
+                            decode(request, layer, exact = false, full = true)
+                            sharpRest?.cancel()
+                            sharpRest = scope.launch {
+                                delay(SHARP_KEEP_MS)
+                                decoderLock.withLock { sharp?.close(); sharp = null }
+                            }
+                        } catch (e: CancellationException) { throw e }
                         catch (e: Exception) {
                             Log.w("AMVideo", "Cannot show the full-quality frame of $uri layer $id", e)
-                            decoderLock.withLock { sharp?.close(); sharp = null }
-                        }
-                        sharpRest?.cancel()
-                        sharpRest = scope.launch {
-                            delay(SHARP_KEEP_MS)
+                            sharpRest?.cancel()
                             decoderLock.withLock { sharp?.close(); sharp = null }
                         }
                         continue
@@ -372,7 +382,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
                         decode(request, layer, exact = false)
                         if (!request.playing && proxy != null && !publishedSharp) {
                             sharpJob?.cancel()
-            sharpRest?.cancel()
+                            sharpRest?.cancel()
                             sharpJob = scope.launch {
                                 delay(SHARP_AFTER_MS)
                                 if (latest === request && !stopped) queue.trySend(Triple(request, layer, true))
@@ -475,7 +485,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
             }
             val wanted = if (exact) exactCopy ?: uri else proxy ?: uri
             if (full && wanted == uri) return null
-            if (request.playing) { sharp?.close(); sharp = null }
+            if (request.playing) { sharpRest?.cancel(); sharp?.close(); sharp = null }
             if (!full && this.source != wanted) { decoder?.close(); decoder = null; publishedPts = null; publishedMix = null; publishedMosh = null; publishedSharp = false }
             val source = if (full) sharp ?: openDecoderReclaimingSpares(uri).also { sharp = it } else decoder ?: open(wanted).also { decoder = it }
             fun ready() {

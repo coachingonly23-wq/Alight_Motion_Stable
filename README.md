@@ -137,7 +137,7 @@ This fork targets **Android 8–12+ (`compat` build only)** compiled on **GitHub
 - **`.github/workflows/build.yml`:** Escaped Java `.properties` special characters (`\`, `=`, `:`, `#`, `!`, `\r`, `\n`, leading space/tab) when writing `signing.properties` from GitHub Secrets.
 
 ### Build v5 Updates (Remove Improvements/Changelog Button & Revert v4 Regressions)
-- **`shared/kotlin/app/absentmotion/ui/home/HomeScreen.kt`, `DeskHome.kt`, `WhatsNew.kt`:** Removed the top-bar document/changelog icon (`ChangelogButton` / `ChangelogIcon`) and disabled `CurrentWhatsNew` (immediately calls `onClose()`). Kept `WhatsNew.parse` / `WhatsNewNotes` intact for `WhatsNewTest.kt`.
+- **`shared/kotlin/app/absentmotion/ui/home/HomeScreen.kt`, `DeskHome.kt`, `WhatsNew.kt`:** Removed the top-bar document/changelog icon call sites, deleted unreferenced `ChangelogButton` / `ChangelogIcon`, and disabled `CurrentWhatsNew` (immediately calls `onClose()`). Kept `WhatsNew.parse` / `WhatsNewNotes` intact for `WhatsNewTest.kt`.
 - **`shared/kotlin/app/absentmotion/media/VideoDecoder.kt`:** Reverted Build v4's unmeasured `KEY_PRIORITY = 0` + `KEY_OPERATING_RATE` preview format overrides back to upstream `configureFitting(format, surface)` / `openDecoder(format, surface)` after user reported v4 lagged worse than original.
 - **`android/src/main/kotlin/app/absentmotion/media/VideoLibrary.kt`:** Reverted `reconcile()` back to `pool = request.playing` (reduces live graphic-buffer pressure on 4 GB RAM while scrubbing); switched `timeAt(request.timeMs.toDouble(), false)` to `activeOnly = true` in `trail()`, `futureWarm`, and `show()` so future warmed clips neither add `leadMs` overshoot nor fire `engine.videoFrameReady()` before becoming active (matches `videoSamples(warm = false)` exactly).
 - **`shared/kotlin/app/absentmotion/library/AppSettings.kt`:** Kept `useProxiesState` in sync when `previewCopies` changes and `VideoProxies.USE` has not been explicitly stored.
@@ -147,15 +147,28 @@ This fork targets **Android 8–12+ (`compat` build only)** compiled on **GitHub
 - **`shared/cpp/gl_yuv.cpp`:** Added `glGetError()` OOM guard after `glTexStorage2D` (fails cleanly instead of attaching an unallocated texture); replaced `context->resetContext()` (`kALL_GrBackendState`) with explicit `kDirtyGlState` flags matching the GL state `GlYuv::convert` actually touches.
 - **`shared/cpp/engine.cpp`, `shared/cpp/effects.h`, `shared/cpp/effects.cpp`:**
   - Switched Ganesh `copyFrame()` render target from `skgpu::Budgeted::kNo` to `skgpu::Budgeted::kYes` so cropped/scaled video frames reuse Skia's scratch pool.
-  - Added `EffectRuntime::forgetHeldLayer(int64_t layerId)` and called it in `setPicture()` when `layerId != 0` instead of clearing all cached layers in `fHeld`.
+  - Added `EffectRuntime::forgetHeldLayer(int64_t layerId)` and called it in `setPicture()` when `!fPictures.count(key)` and `layerId != 0` instead of clearing all cached layers in `fHeld`.
 - **`android/src/main/kotlin/app/absentmotion/media/VideoLibrary.kt`:** Moved outgoing `session.close()` outside `VideoLibrary.lock` during preview `reconcile()` (keeps `withExact()` synchronous) and guarded `installed.remove` / `engine.setPicture(uri, null, id)` against overwriting a reopened replacement session with the same `(id, uri)`.
 - **`shared/kotlin/app/absentmotion/media/PreviewVideoStamp.kt`:** Warmed up to `2` distinct upcoming clips during forward playback (`playing && step > 0`) instead of stopping at `firstOrNull`; kept `limit = 1` when paused so `VideoSamplesTest` stays unchanged.
 - **Cumulative:** `_PATCH_FOR_GITHUB_V6.zip` includes all Build v5 changes on top of `e4bf4f7ac`.
 
+### Build v7 Updates (Real OpenGL Video Texture Pool & Review Fixes)
+- **`shared/cpp/gl_yuv.h` & `shared/cpp/gl_yuv.cpp`:** Replaced per-frame `glGenTextures` + `glTexStorage2D` + `SkImages::AdoptTextureFrom` with a pooled `GL_TEXTURE_2D` cache (`GlYuv::TexPool`, max 8 free textures) via `SkImages::BorrowTextureFrom` + `ReturnPooledTexture` release callback and `if (target == 0)` guard. Added `clearPool()` for `EngineImpl::trim()` and full GL object cleanup in `release()`. Removed the 2 synchronous `glGetError()` round-trips around `glTexStorage2D`, and reset GL state on poisoned `EGL_NO_IMAGE_KHR` early return.
+- **`shared/cpp/engine.cpp`:** Fixed Graphite teardown order (`deleteDeadTextures(cleanup.get())` + snap/submit/sync before `fGraphite.reset()`); guarded `fYuv.release()` and `fYuv.clearPool()` with `eglGetCurrentContext() == fContext`; drained `fYuv` pool in `EngineImpl::trim()`.
+- **`android/src/main/kotlin/app/absentmotion/media/VideoLibrary.kt`:** Fixed TOCTOU race in `parkSpareDecoder()` by re-checking `closed || holds.held || generation != engine.generation` inside `synchronized(spareLock)`; cleaned up `sharpRest` cancellation/indentation.
+- **`shared/kotlin/app/absentmotion/media/PreviewVideoStamp.kt`:** Reverted Build v6's 2-clip forward lookahead back to upstream `1` clip (`firstOrNull`).
+- **`shared/kotlin/app/absentmotion/media/VideoProxies.kt`:** Logged `src`/`proxy` frame counts and `maxDiffUs` when `sameFrames()` rejects a proxy (keeps `sameFrames()` validation strict).
+- **`android/src/main/kotlin/app/absentmotion/ffamp/Ffamp.kt`:** Kept upstream `findDecoderForFormat(format(track)) != null` in `systemDecodes()` (audit found `decoderNames()` was too loose for audio tracks and 10-bit H.264/HEVC).
+- **`shared/kotlin/app/absentmotion/ui/home/DeskHome.kt` & `WhatsNew.kt`:** Removed duplicate `CircleShape` import, dead `ChangelogButton`/`ChangelogIcon`, and unused `LocalContext`/`HoldName` imports.
+- **`android/src/main/kotlin/app/absentmotion/media/VideoLibrary.kt` & `engine/EngineThread.kt`:** Added single-pass `previewState()` (`PREVIEW_VIDEO_WAIT`/`SHOWN`/`READY`) so `renderNow()` computes `scene.videoSamples()` once per frame instead of twice; exposed `isPlaying` on `EngineThread`.
+- **`android/src/main/kotlin/app/absentmotion/platform/AndroidPlatform.kt`:** Skipped `SceneStillCapture` `PixelCopy` readbacks while `engine.isPlaying` is `true` (stops full-screen GPU readback piling onto >300ms lag spikes).
+- **`shared/kotlin/app/absentmotion/ui/editor/Preview.kt`:** Changed `blurSettled` `snapshotFlow` to emit `null` while playing instead of `state.timeMs to state.playing`, avoiding 30–60 coroutine cancels/sec during playback.
+- **Cumulative:** `_PATCH_FOR_GITHUB_V7.zip` includes all Build v5 + v6 + v7 changes.
+
 ### Planned Next (One Step at a Time)
-1. **Cloud build verification:** Push `_PATCH_FOR_GITHUB_V4.zip` to GitHub repository `Alight_Motion_Stable` and run GitHub Actions (`compat-apk` + `verify`).
-2. **Device testing:** Test on Realme 9i 4G & Redmi Note 7 Pro (cold start, 5–10 small clips playback + heat, proxy size `360p`, Null Layer + custom effects, Adjustment Layer, short export).
-3. **Optional Build v5 (only if v4 test shows remaining lag/heat):** Investigate `VideoProxies.sameFrames()` FFamp-vs-system mismatch, `Ffamp.systemDecodes()` strict check, and OpenGL `gl_yuv.cpp` texture pooling.
+1. **Cloud build verification:** Push `_PATCH_FOR_GITHUB_V7.zip` to GitHub repository `Alight_Motion_Stable` and run GitHub Actions (`compat-apk` + `verify`).
+2. **Device testing:** Test on Realme 9i 4G & Redmi Note 7 Pro with the **exact same video** (original vs Build v7, noting `foss` vs `compat`).
+3. **If lag remains after v7:** Capture `adb logcat -s AMPlay AMVideo AMProxy AMEngine AMInterp AMCache` before making further engine edits.
 4. **Full changelog:** See `readme2.txt` for a line-by-line log of every change, addition, and removal.
 
 ## What it does

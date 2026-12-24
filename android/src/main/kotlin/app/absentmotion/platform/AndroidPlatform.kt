@@ -104,6 +104,7 @@ private fun SceneStillCapture(
         if (stillKey == null || mine == null || presented !== mine) return@LaunchedEffect
         engine.rendered.collectLatest {
             kotlinx.coroutines.delay(300)
+            while (engine.isPlaying) kotlinx.coroutines.delay(250)
             val shot = engine.shownView ?: return@collectLatest
             val frame = view.holder.surfaceFrame
             if (frame.width() <= 0 || frame.height() <= 0 || mine.isValid.not()) return@collectLatest

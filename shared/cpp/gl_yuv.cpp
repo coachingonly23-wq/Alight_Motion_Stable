@@ -81,6 +81,95 @@ bool IsRgb(uint32_t format) {
     }
 }
 
+constexpr size_t kMaxFreeTextures = 8;
+
+struct BorrowedRelease {
+    std::shared_ptr<GlYuv::TexPool> pool;
+    GLuint id = 0;
+    int width = 0;
+    int height = 0;
+};
+
+void ReturnPooledTexture(void* context) {
+    auto* info = static_cast<BorrowedRelease*>(context);
+    if (info && info->id != 0 && info->pool) {
+        std::lock_guard<std::mutex> lock(info->pool->mutex);
+        if (info->pool->alive) info->pool->free.push_back({info->id, info->width, info->height});
+    }
+    delete info;
+}
+
+}
+
+GLuint GlYuv::takeTexture(int width, int height) {
+    GLuint reused = 0;
+    std::vector<GLuint> drop;
+    {
+        std::lock_guard<std::mutex> lock(fPool->mutex);
+        for (auto it = fPool->free.begin(); it != fPool->free.end(); ++it) {
+            if (it->width == width && it->height == height) {
+                reused = it->id;
+                fPool->free.erase(it);
+                break;
+            }
+        }
+        while (fPool->free.size() > kMaxFreeTextures) {
+            drop.push_back(fPool->free.front().id);
+            fPool->free.erase(fPool->free.begin());
+        }
+    }
+    if (!drop.empty()) glDeleteTextures((GLsizei)drop.size(), drop.data());
+    if (reused != 0) return reused;
+    GLuint target = 0;
+    glGenTextures(1, &target);
+    if (target == 0) return 0;
+    glBindTexture(GL_TEXTURE_2D, target);
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width, height);
+    return target;
+}
+
+void GlYuv::trimPool() {
+    std::vector<GLuint> drop;
+    {
+        std::lock_guard<std::mutex> lock(fPool->mutex);
+        while (fPool->free.size() > kMaxFreeTextures) {
+            drop.push_back(fPool->free.front().id);
+            fPool->free.erase(fPool->free.begin());
+        }
+    }
+    if (!drop.empty()) glDeleteTextures((GLsizei)drop.size(), drop.data());
+}
+
+void GlYuv::clearPool() {
+    std::vector<GLuint> drop;
+    {
+        std::lock_guard<std::mutex> lock(fPool->mutex);
+        drop.reserve(fPool->free.size());
+        for (const auto& t : fPool->free) drop.push_back(t.id);
+        fPool->free.clear();
+    }
+    if (!drop.empty()) glDeleteTextures((GLsizei)drop.size(), drop.data());
+}
+
+void GlYuv::release() {
+    std::vector<GLuint> drop;
+    {
+        std::lock_guard<std::mutex> lock(fPool->mutex);
+        fPool->alive = false;
+        drop.reserve(fPool->free.size());
+        for (const auto& t : fPool->free) drop.push_back(t.id);
+        fPool->free.clear();
+    }
+    if (!drop.empty()) glDeleteTextures((GLsizei)drop.size(), drop.data());
+    if (fProgram) { glDeleteProgram(fProgram); fProgram = 0; }
+    if (fExternal) { glDeleteTextures(1, &fExternal); fExternal = 0; }
+    if (fFramebuffer) { glDeleteFramebuffers(1, &fFramebuffer); fFramebuffer = 0; }
+    if (fPoison) { glDeleteSamplers(1, &fPoison); fPoison = 0; }
+    fFrame = -1;
+    fMatrix = -1;
+    fOffset = -1;
+    fDriver = false;
+    fState = 0;
 }
 
 FrameDebug gFrameDebug;
@@ -153,17 +242,14 @@ sk_sp<SkImage> GlYuv::convert(GrDirectContext* context, AHardwareBuffer* buffer,
     const EGLDisplay display = eglGetCurrentDisplay();
     const EGLint attributes[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
     EGLImageKHR image = fCreateImage(display, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, fClientBuffer(buffer), attributes);
-    if (image == EGL_NO_IMAGE_KHR) return nullptr;
+    if (image == EGL_NO_IMAGE_KHR) {
+        if (gFrameDebug.poison & 15) context->resetContext(kTextureBinding_GrGLBackendState | kVertex_GrGLBackendState);
+        return nullptr;
+    }
     const int width = (int)desc.width;
     const int height = (int)desc.height;
-    GLuint target = 0;
-    glGenTextures(1, &target);
-    glBindTexture(GL_TEXTURE_2D, target);
-    while (glGetError() != GL_NO_ERROR) {}
-    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width, height);
-    if (glGetError() != GL_NO_ERROR) {
-        LOGE("YUV frame texture allocation failed (%dx%d)", width, height);
-        glDeleteTextures(1, &target);
+    const GLuint target = this->takeTexture(width, height);
+    if (target == 0) {
         fDestroyImage(display, image);
         context->resetContext(kTextureBinding_GrGLBackendState | kVertex_GrGLBackendState);
         return nullptr;
@@ -241,8 +327,9 @@ sk_sp<SkImage> GlYuv::convert(GrDirectContext* context, AHardwareBuffer* buffer,
     info.fTarget = GL_TEXTURE_2D;
     info.fID = target;
     info.fFormat = GL_RGBA8;
-    auto frame = SkImages::AdoptTextureFrom(context, GrBackendTextures::MakeGL(width, height, skgpu::Mipmapped::kNo, info),
-                                             kTopLeft_GrSurfaceOrigin, kRGBA_8888_SkColorType, alpha, SkColorSpace::MakeSRGB());
-    if (!frame) glDeleteTextures(1, &target);
+    auto frame = SkImages::BorrowTextureFrom(context, GrBackendTextures::MakeGL(width, height, skgpu::Mipmapped::kNo, info),
+                                             kTopLeft_GrSurfaceOrigin, kRGBA_8888_SkColorType, alpha, SkColorSpace::MakeSRGB(),
+                                             ReturnPooledTexture, new BorrowedRelease{fPool, target, width, height});
+    this->trimPool();
     return frame;
 }

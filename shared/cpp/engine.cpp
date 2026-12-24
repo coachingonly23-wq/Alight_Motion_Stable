@@ -660,11 +660,10 @@ EngineImpl::~EngineImpl() {
     this->syncGpu();
     this->syncPipelines();
     if (fGraphite) {
-        auto cleanup = fGraphite->makeRecorder();
         fRecorder.reset();
         this->syncGpu();
+        this->deleteDeadTextures();
         fGraphite.reset();
-        this->deleteDeadTextures(cleanup.get());
     }
     std::vector<VkSemaphore> failedSems;
     std::vector<VkSemaphore> spareSems;
@@ -677,6 +676,9 @@ EngineImpl::~EngineImpl() {
     for (VkSemaphore sem : spareSems) vkDestroySemaphore(fDevice, sem, nullptr);
     if (fGanesh) {
         this->syncGpu();
+        if (fDisplay != EGL_NO_DISPLAY && fContext != EGL_NO_CONTEXT && eglGetCurrentContext() == fContext) {
+            fYuv.release();
+        }
         if (fGpuFailed) fGanesh->abandonContext();
         fGanesh.reset();
     }
@@ -1608,6 +1610,7 @@ void EngineImpl::trim() {
     while (!fImported.empty()) this->forgetImported(fImported.begin()->first);
     this->syncPipelines();
     if (fGanesh && !fGpuFailed) {
+        if (this->gl() && fDisplay != EGL_NO_DISPLAY && fContext != EGL_NO_CONTEXT && eglGetCurrentContext() == fContext) fYuv.clearPool();
         fGanesh->freeGpuResources();
         return;
     }

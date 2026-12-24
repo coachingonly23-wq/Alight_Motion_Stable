@@ -412,11 +412,14 @@ object VideoProxies {
                 makeProxyOnDesktop(uri, part, width, height, ProxyRules.bitrate(width, height, info.fps), info.durationUs, { waitWhilePlaying(cancelled); cancelled() }, progress)
             } else transcode(context, uri, part, cancelled, plan = { w, h, fps -> proxyPlan(w, h, fps, short, always) }, rotation = info.rotation, hold = { waitWhilePlaying(cancelled) }, progress = progress)
             if (!finished || cancelled()) { part.delete(); return }
-            if (!ProxyRules.sameFrames(VideoSources.timestamps(context, uri), VideoSources.timestamps(context, Uri.fromFile(part).toString()))) {
+            val srcStamps = VideoSources.timestamps(context, uri)
+            val proxyStamps = VideoSources.timestamps(context, Uri.fromFile(part).toString())
+            if (!ProxyRules.sameFrames(srcStamps, proxyStamps)) {
                 part.delete()
                 failed.writeText(ProxyRules.FRAMES_DIFFER)
                 synchronized(stateLock) { settled += uri }
-                Log.w("AMProxy", "the preview copy of $uri has different frame times; using the original")
+                val diffUs = if (srcStamps.size == proxyStamps.size && srcStamps.isNotEmpty()) srcStamps.indices.maxOf { abs(srcStamps[it] - proxyStamps[it]) } else -1L
+                Log.w("AMProxy", "the preview copy of $uri has different frame times (src=${srcStamps.size} proxy=${proxyStamps.size} maxDiffUs=$diffUs); using the original")
                 return
             }
             val commit = synchronized(stateLock) {
