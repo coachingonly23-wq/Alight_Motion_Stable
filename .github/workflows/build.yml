@@ -94,7 +94,9 @@ jobs:
             printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$SIGNING_STORE_PASSWORD" "$SIGNING_KEY_ALIAS" "$SIGNING_KEY_PASSWORD" > signing.properties
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "signed=false" >> "$GITHUB_OUTPUT"
+            keytool -genkeypair -noprompt -keystore release.jks -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=AbsentMotion Test,O=Android,C=US"
+            printf 'storeFile=release.jks\nstorePassword=android\nkeyAlias=androiddebugkey\nkeyPassword=android\n' > signing.properties
+            echo "signed=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Build the compat APK
         run: |
