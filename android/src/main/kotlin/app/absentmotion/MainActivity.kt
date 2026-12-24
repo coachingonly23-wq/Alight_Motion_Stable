@@ -305,7 +305,7 @@ class MainActivity : ComponentActivity() {
         Updater.atLaunch(applicationContext, open = intent.action == UpdateService.OpenUpdate)
         lifecycleScope.launch { engineWorks() }
         firstRun = FirstRun.of(settings, TestHooks.onboarding(intent).takeIf { savedInstanceState == null })
-        whatsNew = app.absentmotion.ui.home.WhatsNewNotes.pending(this, settings)
+        whatsNew = null
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Am.HomeBg.toArgb()))
         importShared()
         if (savedInstanceState == null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) receiveAlightLink(intent)
@@ -340,7 +340,7 @@ class MainActivity : ComponentActivity() {
                     Onboarding(settings, first, { engine }) {
                         firstRun = null
                         app.absentmotion.ui.tutorial.Tutorial.firstRunFinished(settings)
-                        if (whatsNew == null) whatsNew = app.absentmotion.ui.home.WhatsNewNotes.pending(this, settings)
+                        whatsNew = null
                     }
                 } else if (open == null) {
                     LaunchedEffect(settings.autoUpdateCheck) { if (settings.autoUpdateCheck) Updates.atStart(applicationContext, settings) }

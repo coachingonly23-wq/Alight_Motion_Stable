@@ -91,7 +91,7 @@ jobs:
         run: |
           if [ -n "$SIGNING_KEY_BASE64" ] && [ -n "$SIGNING_STORE_PASSWORD" ] && [ -n "$SIGNING_KEY_ALIAS" ] && [ -n "$SIGNING_KEY_PASSWORD" ]; then
             printf '%s' "$SIGNING_KEY_BASE64" | base64 -d > release.jks
-            printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$SIGNING_STORE_PASSWORD" "$SIGNING_KEY_ALIAS" "$SIGNING_KEY_PASSWORD" > signing.properties
+            python3 -c 'import os; esc=lambda s: ("\\" if s[:1] in (" ","\t") else "")+s.replace("\\","\\\\").replace("\r","\\r").replace("\n","\\n").replace("=","\\=").replace(":","\\:").replace("!","\\!").replace(chr(35),"\\"+chr(35)); f=open("signing.properties","w",encoding="utf-8"); f.write("storeFile=release.jks\nstorePassword="+esc(os.environ["SIGNING_STORE_PASSWORD"])+"\nkeyAlias="+esc(os.environ["SIGNING_KEY_ALIAS"])+"\nkeyPassword="+esc(os.environ["SIGNING_KEY_PASSWORD"])+"\n"); f.close()'
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
             keytool -genkeypair -noprompt -keystore release.jks -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=AbsentMotion Test,O=Android,C=US"

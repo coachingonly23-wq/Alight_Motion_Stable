@@ -258,7 +258,9 @@ private fun AppCard() {
             AppLogo(56.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text("AbsentMotion Test", color = Am.HomeInk, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                val context = LocalContext.current
+                val appTitle = if (context.applicationInfo.packageName.endsWith(".test")) "AbsentMotion Test" else "AbsentMotion"
+                Text(appTitle, color = Am.HomeInk, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                 if (version.isNotEmpty()) Text(stringResource(R.string.about_version, version.keptLeftToRight()), color = Am.HomeDim, fontSize = 14.sp)
             }
         }

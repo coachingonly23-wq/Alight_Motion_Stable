@@ -149,7 +149,10 @@ object VideoProxies {
 
     fun used(context: Context): Boolean = prefs(context).getBoolean(USE, enabled(context))
 
-    fun shortSide(context: Context): Int = prefs(context).getInt(SIZE, ProxyRules.SHORT_SIDE).takeIf { it in ProxyRules.SHORT_SIDES } ?: ProxyRules.SHORT_SIDE
+    fun shortSide(context: Context): Int {
+        val fallback = if (PlatformFeatures.desktop) ProxyRules.SHORT_SIDE else 360
+        return prefs(context).getInt(SIZE, fallback).takeIf { it in ProxyRules.SHORT_SIDES } ?: fallback
+    }
 
     fun limitGb(context: Context): Int = prefs(context).getInt(LIMIT, LIMIT_GB).takeIf { it in LIMITS_GB } ?: LIMIT_GB
 
@@ -193,7 +196,7 @@ object VideoProxies {
 
     internal fun request(context: Context, uri: String) {
         synchronized(stateLock) {
-            if (uri in settled || uri in removing || uri in copying || paused || !enabled(context) || (retryAt[uri] ?: 0L) - System.nanoTime() > 0) return
+            if (uri in settled || uri in removing || uri in copying || paused || !enabled(context) || !used(context) || (retryAt[uri] ?: 0L) - System.nanoTime() > 0) return
             enqueueLocked(context, uri)
         }
     }
@@ -251,7 +254,7 @@ object VideoProxies {
             ran = force
             try {
                 prepare(app, uri, force, started) {
-                    synchronized(stateLock) { started != generation || paused || self.isCancelled || uri in removing } || !force && !enabled(app)
+                    synchronized(stateLock) { started != generation || paused || self.isCancelled || uri in removing } || !force && (!enabled(app) || !used(app))
                 }
             } catch (e: Exception) {
                 synchronized(stateLock) { forced -= uri }
@@ -289,7 +292,7 @@ object VideoProxies {
             for (uri in again) {
                 if (uri in removing) continue
                 if (uri in forced) enqueueLocked(app, uri)
-                else if (uri !in settled && enabled(app) && (retryAt[uri] ?: 0L) - System.nanoTime() <= 0) enqueueLocked(app, uri)
+                else if (uri !in settled && enabled(app) && used(app) && (retryAt[uri] ?: 0L) - System.nanoTime() <= 0) enqueueLocked(app, uri)
             }
         }
     }

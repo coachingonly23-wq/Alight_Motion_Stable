@@ -135,8 +135,10 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
                 if (proxiesFor !== request.scene.node || proxySettings != VideoProxies.settings.value) {
                     proxiesFor = request.scene.node
                     proxySettings = VideoProxies.settings.value
-                    request.scene.backwardVideoUris().forEach { VideoProxies.requestBackward(context, it) }
-                    request.scene.videoUris().forEach { VideoProxies.request(context, it) }
+                    if (VideoProxies.used(context)) {
+                        request.scene.backwardVideoUris().forEach { VideoProxies.requestBackward(context, it) }
+                        request.scene.videoUris().forEach { VideoProxies.request(context, it) }
+                    }
                 }
                 reconcile(request)
                 for (layer in visible(request)) sessions[layer.layer.id]?.request(request, layer)
@@ -187,7 +189,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
         toClose.forEach { runCatching { it.decoder.close() } }
     }
 
-    private suspend fun reconcile(request: Request, pool: Boolean = request.playing) {
+    private suspend fun reconcile(request: Request, pool: Boolean = true) {
         val wanted = visible(request).associateBy { it.layer.id }
         for ((id, session) in sessions.toMap()) {
             if (wanted[id]?.layer?.mediaFill?.uri != session.uri) {
@@ -309,7 +311,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
         const val MAX_LEAD_MS = 100.0
         const val RETRY_NS = 1_000_000_000L
         const val MAX_RETRIES = 3
-        const val SHARP_AFTER_MS = 200L
+        const val SHARP_AFTER_MS = 700L
         const val SHARP_KEEP_MS = 1500L
         const val MAX_SPARE_DECODERS = 4
     }
@@ -367,6 +369,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
                         decode(request, layer, exact = false)
                         if (!request.playing && proxy != null && !publishedSharp) {
                             sharpJob?.cancel()
+            sharpRest?.cancel()
                             sharpJob = scope.launch {
                                 delay(SHARP_AFTER_MS)
                                 if (latest === request && !stopped) queue.trySend(Triple(request, layer, true))
@@ -434,7 +437,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
                 return
             }
             trailing = true
-            val ahead = if (request.playing) (leadMs * (sample.track.timeAt(request.timeMs.toDouble(), false)?.rate ?: 1.0)).toInt() else 0
+            val ahead = if (request.playing) (leadMs * (sample.track.timeAt(request.timeMs.toDouble(), false)?.rate ?: 0.0)).toInt() else 0
             fun stamp(ms: Int) = source.wantedPts(layer.videoTimeUs(ms, sample.scene))
             val shown = publishedPts ?: stamp(sample.timeMs.toInt())
             val missing = engine.videoTrail(uri, id, shown, LongArray(times.size) { stamp(times[it] + ahead) }, layer.feedbackStep(sample.timeMs, sample.scene), exact)
@@ -471,7 +474,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
             if (full && wanted == uri) return null
             if (request.playing) { sharp?.close(); sharp = null }
             if (!full && this.source != wanted) { decoder?.close(); decoder = null; publishedPts = null; publishedMix = null; publishedMosh = null; publishedSharp = false }
-            val source = if (full) sharp ?: VideoDecoder(context, uri).also { sharp = it } else decoder ?: open(wanted).also { decoder = it }
+            val source = if (full) sharp ?: openDecoderReclaimingSpares(uri).also { sharp = it } else decoder ?: open(wanted).also { decoder = it }
             fun ready() {
                 if (exact) return
                 installed[id] = PreviewVideoStamp(request.scene, request.timeMs, request.playing, uri)
@@ -485,10 +488,16 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
                 return source
             }
             if (exact && request.smoothing.active && mixed(source, request, sample)) return source
-            val ahead = if (request.playing) leadMs * (sample.track.timeAt(request.timeMs.toDouble(), false)?.rate ?: 1.0) else 0.0
+            val ahead = if (request.playing) leadMs * (sample.track.timeAt(request.timeMs.toDouble(), false)?.rate ?: 0.0) else 0.0
             val time = layer.videoTimeUs(minOf(sample.timeMs + ahead, maxOf(sample.timeMs, layer.endTime - 1.0)).toInt(), sample.scene)
             val pts = source.wantedPts(time)
-            if (publishedPts == pts && (publishedSharp || !full)) { ready(); return source }
+            if (publishedPts == pts && (publishedSharp || !full)) {
+                if (!exact) {
+                    val already = installed[id]?.let { it.uri == uri && it.matches(request.scene, request.timeMs, request.playing) } == true
+                    if (!already) ready()
+                }
+                return source
+            }
             val seeks = source.seeks
             val image = source.frame(time, exact || !request.playing, ::obsolete) ?: (if (exact) source.frame(time, true, ::obsolete) else null) ?: run {
                 if (full) return null
@@ -521,13 +530,21 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
             }
         }
 
+        private fun openDecoderReclaimingSpares(target: String): VideoDecoder = try {
+            VideoDecoder(context, target)
+        } catch (e: Exception) {
+            if (!codecBusy(e)) throw e
+            clearSpareDecoders()
+            VideoDecoder(context, target)
+        }
+
         private fun open(wanted: String): VideoDecoder {
             takeSpareDecoder(wanted, version, generation)?.let {
                 source = wanted
                 return it
             }
             return try {
-                VideoDecoder(context, wanted).also { source = wanted }
+                openDecoderReclaimingSpares(wanted).also { source = wanted }
             } catch (e: Exception) {
                 if (wanted == uri) throw e
                 Log.w("AMVideo", "Cannot open the preview copy of $uri, using the original", e)
@@ -536,7 +553,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
                     source = uri
                     return it
                 }
-                VideoDecoder(context, uri).also { source = uri }
+                openDecoderReclaimingSpares(uri).also { source = uri }
             }
         }
 
@@ -659,6 +676,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
             stopped = true
             installed.remove(id)
             sharpJob?.cancel()
+            sharpRest?.cancel()
             queue.close()
             worker.cancel(); worker.join()
             val parked = decoderLock.withLock {

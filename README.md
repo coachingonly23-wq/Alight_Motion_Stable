@@ -104,14 +104,42 @@ This fork targets **Android 8–12+ (`compat` build only)** compiled on **GitHub
   - Moved **Adjustment** tile to **1st place** in **Add → Object / Asset**.
   - Added `adjustment="true"` flag and kept `Copy Background` visible (so users can still toggle `Effects Reach Outside` / `spill`, `Mask To Layer`, and `Fill`), **locked at index 0** (disabled delete, swipe-delete, hover-delete, duplicate, and reorder above index 0).
 - **Cleaner Settings UI (`SettingsPage.kt`, `SettingsDrawer.kt`):**
-  - Removed visible `Check for updates`, `Check on open`, `What's New`, `Report issue`, `Suggest a feature`, and `Join Discord` buttons. Kept `Crash logs`, `About`, `Delete proxies`, and `Clear preview cache`.
-- **Optional V2+V3 APK Signing via GitHub Secrets (`.github/workflows/build.yml`):**
-  - Reads `SIGNING_KEY_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`, and `SIGNING_KEY_PASSWORD` when configured, verifies signed APK with `tools/apk_check.py`, and deletes temp signing files with `if: always()`. Falls back to `--unsigned` if secrets are not set yet.
+  - Removed visible `Check for updates`, `Check on open`, `What's New`, `Report issue`, `Suggest a feature`, and `Join Discord` buttons from `SettingsPage.kt`, and removed `"report"` / `"discord"` from `QuickDefault` (kept in `QuickAll` / `QuickItem` in `SettingsDrawer.kt`). Kept `Crash logs`, `About`, `Delete proxies`, and `Clear preview cache`.
+- **Automatic V2+V3 APK Signing (`.github/workflows/build.yml`):**
+  - Uses GitHub Secrets (`SIGNING_KEY_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`, `SIGNING_KEY_PASSWORD`) when configured. If secrets are not set, automatically generates a standard throwaway Android debug keystore (`androiddebugkey`) so the built APK installs directly with zero password setup (note: uninstall older test build first when the key changes). Verifies signature with `tools/apk_check.py --any-signer` and deletes temp signing files with `if: always()`.
+
+### Build v3 Updates (Clean About Screen & No What's New Popup)
+- **`shared/kotlin/app/absentmotion/ui/home/AboutScreen.kt`:** Removed **What's New** button, **Discord** button, **Project Home Page** (GitHub), and **Website** links from About. Kept **Open-source licences** and Apache-2.0 legal notices intact.
+- **`android/src/main/kotlin/app/absentmotion/MainActivity.kt`:** Disabled the startup **What's New / Improvements** popup (`whatsNew = null`).
+
+### Build v4 Updates (Small-Clip Lag, Thermal & Proxy Fixes)
+- **`android/src/main/kotlin/app/absentmotion/media/VideoLibrary.kt`:**
+  - Stopped adding `leadMs` to warmed future clips (changed fallback rate `1.0 → 0.0` in `show()` and `trail()`) to eliminate unnecessary backward `flush()` + `seekTo()` right at cut boundaries.
+  - Skipped redundant `engine.videoFrameReady()` calls when `publishedPts == pts` and `installed[id]` already matches the current clip/state (cuts duplicate CPU/GPU renders and heat).
+  - Enabled decoder pooling during scrubbing (`reconcile(request, pool = true)`) while keeping `pool = false` on `trim()` / `suspendPreview()` / `close()`.
+  - Raised `SHARP_AFTER_MS` from `200L` to `700L` so short pauses on proxy clips stop spawning unpooled full-resolution decoders.
+  - Guarded automatic proxy queueing with `VideoProxies.used(context)`.
+- **`shared/kotlin/app/absentmotion/media/VideoDecoder.kt`:**
+  - Added real-time preview hints (`KEY_PRIORITY = 0` and safe `KEY_OPERATING_RATE` capped to clip FPS `30..60`, never `Short.MAX_VALUE`) on a separate `previewFormat` copy, using `numberOf()` for safe `Float`/`Int` parsing (Android 8+ compatible). Keeps clean `format` as fallback on `CodecException` (`KEY_PRIORITY = 1`, no `removeKey` API 29 requirement). Export and proxy decoders remain untouched.
+- **`shared/kotlin/app/absentmotion/media/VideoProxies.kt` & `shared/kotlin/app/absentmotion/library/AppSettings.kt`:**
+  - Checked `VideoProxies.used(context)` inside `VideoProxies.request()` so turning **Use Proxies** OFF stops background proxy encoding (manual **Create Proxy** still works).
+  - Changed Android default **Proxy Size** from `540p` to **`360p`** (kept `ProxyRules.SHORT_SIDE = 540` untouched for `ProxyRulesTest`, and kept Desktop default at `540p`). `AppSettings.proxySizeState` now reads `VideoProxies.shortSide(context)`.
+- **Includes Build v3 cleanups** (`AboutScreen.kt` & `MainActivity.kt`).
+
+### Build v4 Deep Audit Fixes (3-Agent Loop)
+- **`shared/kotlin/app/absentmotion/media/VideoDecoder.kt`:** Passed unmodified `baseFormat` to `decoderNames()` (prevents `findDecoderForFormat()` returning `null` due to `KEY_OPERATING_RATE`/`KEY_PRIORITY`); switched `fallback` to a fresh factory so `this.format` is never mutated; added `IllegalArgumentException` and `IllegalStateException` fallback retries for Android 8–12 codecs that reject preview hints.
+- **`android/src/main/kotlin/app/absentmotion/media/VideoLibrary.kt`:** Extracted `openDecoderReclaimingSpares()` to clear spare decoders and retry once on `codecBusy` (`ERROR_INSUFFICIENT_RESOURCE`) for both normal clips and `sharp` decoders; cancelled `sharpRest` in `Session.close()`.
+- **`shared/kotlin/app/absentmotion/media/VideoProxies.kt`:** Guarded `enqueueLocked()`'s `cancelled` lambda and `resume()` with `used(app)` so turning **Use Proxies** OFF stops in-flight and paused auto-proxy jobs too.
+- **`shared/kotlin/app/absentmotion/ui/home/SettingsDrawer.kt`:** `ClearPreviewCacheRow` now calls `PreviewCache.remove()` on the main thread before deleting files on `Dispatchers.IO` (frees active open file handles + in-memory frames) and eliminates the double `LaunchedEffect(clearing)` scan.
+- **`shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt`:** Replaced hardcoded `"AbsentMotion Test"` with `packageName.endsWith(".test")` check (Desktop standin safe).
+- **`shared/kotlin/app/absentmotion/ui/editor/panels/EffectsPanel.kt`:** Hid the visibility eye toggle on locked index 0 (`Copy Background`) on Adjustment Layers so users don't accidentally turn the layer into an opaque white rectangle.
+- **`shared/cpp/engine.cpp`:** Guarded `else if (fGraphite)` in `deleteDeadTextures()` to prevent a null deref if `makeRecorder()` fails during shutdown; removed duplicate `#include "include/core/SkString.h"`.
+- **`.github/workflows/build.yml`:** Escaped Java `.properties` special characters (`\`, `=`, `:`, `#`, `!`, `\r`, `\n`, leading space/tab) when writing `signing.properties` from GitHub Secrets.
 
 ### Planned Next (One Step at a Time)
-1. **Optional UI polish:** Add missing `Clear Preview Cache` button and `Cache Mode` setting (without duplicating existing GPU, Proxy, or Preview Quality settings).
-2. **Cloud build verification:** Push to GitHub repository `Alight_Motion_Stable` and run GitHub Actions (`compat-apk` + `verify`).
-3. **Device testing:** Test on Realme 9i 4G & Redmi Note 7 Pro (cold start, heavy project playback, Null Layer + custom effects, Adjustment Layer, short export).
+1. **Cloud build verification:** Push `_PATCH_FOR_GITHUB_V4.zip` to GitHub repository `Alight_Motion_Stable` and run GitHub Actions (`compat-apk` + `verify`).
+2. **Device testing:** Test on Realme 9i 4G & Redmi Note 7 Pro (cold start, 5–10 small clips playback + heat, proxy size `360p`, Null Layer + custom effects, Adjustment Layer, short export).
+3. **Optional Build v5 (only if v4 test shows remaining lag/heat):** Investigate `VideoProxies.sameFrames()` FFamp-vs-system mismatch, `Ffamp.systemDecodes()` strict check, and OpenGL `gl_yuv.cpp` texture pooling.
 4. **Full changelog:** See `readme2.txt` for a line-by-line log of every change, addition, and removal.
 
 ## What it does

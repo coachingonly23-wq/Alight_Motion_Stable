@@ -394,7 +394,7 @@ class AppSettings(private val context: Context) {
             app.absentmotion.media.VideoProxies.settingChanged()
         }
 
-    private var proxySizeState by mutableIntStateOf(prefs.getInt(app.absentmotion.media.VideoProxies.SIZE, app.absentmotion.media.ProxyRules.SHORT_SIDE))
+    private var proxySizeState by mutableIntStateOf(app.absentmotion.media.VideoProxies.shortSide(context))
 
     var proxySize: Int
         get() = proxySizeState

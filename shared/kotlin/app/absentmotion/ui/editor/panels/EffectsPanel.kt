@@ -386,21 +386,23 @@ private fun EffectAccordionItem(
                 if (expanded) {
                     EffectHeaderActions(state, index, effect, definition, shape, rail, expanded, locked) { help = true }
                 } else {
-                    if (rail) {
-                        Box(Modifier.width(trailingWidth).fillMaxHeight().clickable { state.editSelected { it.withEffect(index) { node -> node.with("hidden", if (visible) "true" else null) } } }, Alignment.Center) {
-                            Icon(if (visible) EffectIcons.Eye else EffectIcons.EyeOff, stringResource(R.string.effects_visibility), Modifier.size(22.dp), tint = Am.OnDark)
-                            HoldName(stringResource(R.string.effects_visibility))
-                        }
-                    } else {
-                        DeskTip(stringResource(R.string.effects_visibility)) {
+                    if (!locked) {
+                        if (rail) {
                             Box(Modifier.width(trailingWidth).fillMaxHeight().clickable { state.editSelected { it.withEffect(index) { node -> node.with("hidden", if (visible) "true" else null) } } }, Alignment.Center) {
-                                Icon(if (visible) EffectIcons.Eye else EffectIcons.EyeOff, stringResource(R.string.effects_visibility), Modifier.width(trailingWidth), tint = Am.OnDark)
+                                Icon(if (visible) EffectIcons.Eye else EffectIcons.EyeOff, stringResource(R.string.effects_visibility), Modifier.size(22.dp), tint = Am.OnDark)
                                 HoldName(stringResource(R.string.effects_visibility))
                             }
+                        } else {
+                            DeskTip(stringResource(R.string.effects_visibility)) {
+                                Box(Modifier.width(trailingWidth).fillMaxHeight().clickable { state.editSelected { it.withEffect(index) { node -> node.with("hidden", if (visible) "true" else null) } } }, Alignment.Center) {
+                                    Icon(if (visible) EffectIcons.Eye else EffectIcons.EyeOff, stringResource(R.string.effects_visibility), Modifier.width(trailingWidth), tint = Am.OnDark)
+                                    HoldName(stringResource(R.string.effects_visibility))
+                                }
+                            }
                         }
-                    }
-                    if (!locked) Box(Modifier.width(trailingWidth).fillMaxHeight().clickable { state.effectIndex = index }.reorderGrip(reorder, index, count, move), Alignment.Center) {
-                        Icon(EffectIcons.Grip, stringResource(R.string.effects_reorder), Modifier.size(if (rail) 22.dp else 20.dp), tint = Am.OnDark)
+                        Box(Modifier.width(trailingWidth).fillMaxHeight().clickable { state.effectIndex = index }.reorderGrip(reorder, index, count, move), Alignment.Center) {
+                            Icon(EffectIcons.Grip, stringResource(R.string.effects_reorder), Modifier.size(if (rail) 22.dp else 20.dp), tint = Am.OnDark)
+                        }
                     }
                 }
             }

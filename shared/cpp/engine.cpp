@@ -64,7 +64,6 @@
 #include "include/gpu/graphite/ContextOptions.h"
 #include "include/gpu/graphite/PersistentPipelineStorage.h"
 #include "include/core/SkData.h"
-#include "include/core/SkString.h"
 #include "include/gpu/graphite/GraphiteTypes.h"
 #include "include/gpu/graphite/Image.h"
 #include "include/gpu/graphite/Recorder.h"
@@ -706,7 +705,7 @@ void EngineImpl::deleteDeadTextures(skgpu::graphite::Recorder* cleanup) {
     }
     for (const auto& tex : dead) {
         if (cleanup) cleanup->deleteBackendTexture(tex.texture);
-        else fGraphite->deleteBackendTexture(tex.texture);
+        else if (fGraphite) fGraphite->deleteBackendTexture(tex.texture);
         AHardwareBuffer_release(tex.buffer);
     }
 }
