@@ -159,11 +159,13 @@ internal fun EffectsPanel(state: EditorState, modifier: Modifier) {
         Column(modifier.background(Am.Panel).deskVerticalScroll(listScroll)) {
             for (mark in marks) AiMarkRow(state, mark)
             key(reorder.generation) {
+                val lockFirst = layer.node["adjustment"] == "true" && effects.firstOrNull()?.get("id") == "absent.backdrop"
                 effects.forEachIndexed { i, effect ->
                     val expanded = i == index
                     val itemDef = if (expanded) definition else catalog.find(effect["id"] ?: "")
-                    EffectAccordionItem(state, reorder, i, effects.size, effect, itemDef, expanded, rail = true, move = { from, to ->
-                        if (from in effects.indices && to in effects.indices) {
+                    val locked = lockFirst && i == 0
+                    EffectAccordionItem(state, reorder, i, effects.size, effect, itemDef, expanded, rail = true, locked = locked, move = { from, to ->
+                        if (from in effects.indices && to in effects.indices && (!lockFirst || (from > 0 && to > 0))) {
                             val sel = state.effectIndex
                             val next = when {
                                 sel == from -> to
@@ -223,11 +225,13 @@ internal fun EffectsPanel(state: EditorState, modifier: Modifier) {
         Column(Modifier.weight(1f).fillMaxHeight().deskVerticalScroll(listScroll)) {
             for (mark in marks) AiMarkRow(state, mark)
             key(reorder.generation) {
+                val lockFirst = layer.node["adjustment"] == "true" && effects.firstOrNull()?.get("id") == "absent.backdrop"
                 effects.forEachIndexed { i, effect ->
                     val expanded = i == index
                     val itemDef = if (expanded) definition else catalog.find(effect["id"] ?: "")
-                    EffectAccordionItem(state, reorder, i, effects.size, effect, itemDef, expanded, rail = false, move = { from, to ->
-                        if (from in effects.indices && to in effects.indices) {
+                    val locked = lockFirst && i == 0
+                    EffectAccordionItem(state, reorder, i, effects.size, effect, itemDef, expanded, rail = false, locked = locked, move = { from, to ->
+                        if (from in effects.indices && to in effects.indices && (!lockFirst || (from > 0 && to > 0))) {
                             val sel = state.effectIndex
                             val next = when {
                                 sel == from -> to
@@ -295,6 +299,7 @@ private fun EffectAccordionItem(
     definition: EffectDefinition?,
     expanded: Boolean,
     rail: Boolean,
+    locked: Boolean = false,
     move: (Int, Int) -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -356,7 +361,7 @@ private fun EffectAccordionItem(
             }
             .padding(start = padH, end = padH, top = padTop).fillMaxWidth()
             .graphicsLayer { this.shape = shape; clip = offset > 0f }
-            .effectSwipe(!expanded && reorder.held < 0 && !deleting, ::accept, ::drag, ::release),
+            .effectSwipe(!expanded && reorder.held < 0 && !deleting && !locked, ::accept, ::drag, ::release),
     ) {
         if (open) Box(Modifier.fillMaxWidth().height(headerHeight).background(DeleteRed), contentAlignment = Alignment.CenterEnd) {
             Icon(ChromeIcons.Trash, null, Modifier.padding(end = if (rail) 14.dp else 12.dp).size(22.dp), tint = Color.White)
@@ -364,7 +369,7 @@ private fun EffectAccordionItem(
         Column(Modifier.fillMaxWidth().graphicsLayer { translationX = offset * toStart }.reorderLift(reorder, index, corner).clip(shape).background(Am.Field)) {
             Row(
                 Modifier.fillMaxWidth().height(headerHeight).background(if (expanded) Am.CardHeader else Am.Field)
-                    .deleteWhenHovered { if (!deleting) { state.editSelected { it.removeEffect(index) }; state.effectIndex = -1 } }
+                    .deleteWhenHovered { if (!deleting && !locked) { state.editSelected { it.removeEffect(index) }; state.effectIndex = -1 } }
                     .clickable { state.effectIndex = if (expanded) -1 else index },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -379,7 +384,7 @@ private fun EffectAccordionItem(
                     }
                 }
                 if (expanded) {
-                    EffectHeaderActions(state, index, effect, definition, shape, rail, expanded) { help = true }
+                    EffectHeaderActions(state, index, effect, definition, shape, rail, expanded, locked) { help = true }
                 } else {
                     if (rail) {
                         Box(Modifier.width(trailingWidth).fillMaxHeight().clickable { state.editSelected { it.withEffect(index) { node -> node.with("hidden", if (visible) "true" else null) } } }, Alignment.Center) {
@@ -394,7 +399,7 @@ private fun EffectAccordionItem(
                             }
                         }
                     }
-                    Box(Modifier.width(trailingWidth).fillMaxHeight().clickable { state.effectIndex = index }.reorderGrip(reorder, index, count, move), Alignment.Center) {
+                    if (!locked) Box(Modifier.width(trailingWidth).fillMaxHeight().clickable { state.effectIndex = index }.reorderGrip(reorder, index, count, move), Alignment.Center) {
                         Icon(EffectIcons.Grip, stringResource(R.string.effects_reorder), Modifier.size(if (rail) 22.dp else 20.dp), tint = Am.OnDark)
                     }
                 }
@@ -426,6 +431,7 @@ private fun EffectHeaderActions(
     shape: RoundedCornerShape,
     rail: Boolean,
     expanded: Boolean,
+    locked: Boolean = false,
     onHelp: () -> Unit,
 ) {
     var menu by remember(expanded) { mutableStateOf(false) }
@@ -474,7 +480,7 @@ private fun EffectHeaderActions(
                         definition?.let { def -> state.editSelected { it.withEffect(index) { old -> old.copy(children = def.instance().children) } } }
                         menu = false
                     }
-                    MenuRow(stringResource(R.string.effects_duplicate)) { state.editSelected { it.duplicateEffect(index) }; menu = false }
+                    MenuRow(stringResource(R.string.effects_duplicate), enabled = !locked) { state.editSelected { it.duplicateEffect(index) }; menu = false }
                     MenuRow(stringResource(R.string.effects_copy_effect)) { EffectClipboard.copyOne(effect); menu = false }
                     val settings = EffectClipboard.effects.singleOrNull()?.takeIf { it["id"] == effect["id"] }
                     MenuRow(stringResource(R.string.effects_paste_values), enabled = settings != null) {
@@ -484,7 +490,7 @@ private fun EffectHeaderActions(
                 }
             }
         }
-        Box(Modifier.width(actionWidth).fillMaxHeight().clickable { state.editSelected { it.removeEffect(index) }; state.effectIndex = -1 }, contentAlignment = Alignment.Center) {
+        if (!locked) Box(Modifier.width(actionWidth).fillMaxHeight().clickable { state.editSelected { it.removeEffect(index) }; state.effectIndex = -1 }, contentAlignment = Alignment.Center) {
             DeskTip(stringResource(R.string.delete)) { Icon(ChromeIcons.Trash, stringResource(R.string.delete), Modifier.size(22.dp), tint = Am.OnDark) }
             HoldName(stringResource(R.string.delete))
         }

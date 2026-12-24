@@ -94,6 +94,20 @@ This fork targets **Android 8–12+ (`compat` build only)** compiled on **GitHub
   - Added `LowMemoryDevice()` using existing `kSmallMemoryBytes` (`5 GB`) and `MemoryTight()`: caps video frames at `8` (and optical flows at `6`, evicting only the single farthest entry instead of clearing the whole map) on 4GB phones, keeping `16` / `16` on 6GB+ phones.
 - **`shared/cpp/styles.cpp`:** Added a zero-allocation read-only pre-check in `InheritEffects()` so it skips deep-copying `std::vector<Layer>` when no child layer actually inherits a shared parent effect.
 
+### Build v2 Updates (Real-Device Feedback — Realme 9i 4G & Redmi Note 7 Pro)
+- **Auto-proxy for 720p & 1080p + Lighter Preview default (`AppSettings.kt`, `VideoProxies.kt`):**
+  - Defaulted `lighterPreview` to `true` on Android (switches audio resampling to `LOW` and enables automatic video proxies).
+  - Lowered `VideoProxies.kt` `lighter` auto-proxy threshold from `1080` to `720` (without changing `ProxyRules.needed()`, keeping `ProxyRulesTest` passing). Kept `FFamp` as default (`true`) after real-device testing showed `FFamp` 1–3% smoother than `Standard`.
+- **OpenGL ES default + cleaner Graphics setting (`AppSettings.kt`, `SettingsDrawer.kt`):**
+  - Defaulted `graphicsOpenGl` to `true` and removed the `Automatic / OpenGL` choice UI (shows active backend cleanly while keeping internal fallback logic safe).
+- **Adjustment Layer v2 (`StructureUi.kt`, `StructureActions.kt`, `EffectsPanel.kt`):**
+  - Moved **Adjustment** tile to **1st place** in **Add → Object / Asset**.
+  - Added `adjustment="true"` flag and kept `Copy Background` visible (so users can still toggle `Effects Reach Outside` / `spill`, `Mask To Layer`, and `Fill`), **locked at index 0** (disabled delete, swipe-delete, hover-delete, duplicate, and reorder above index 0).
+- **Cleaner Settings UI (`SettingsPage.kt`, `SettingsDrawer.kt`):**
+  - Removed visible `Check for updates`, `Check on open`, `What's New`, `Report issue`, `Suggest a feature`, and `Join Discord` buttons. Kept `Crash logs`, `About`, `Delete proxies`, and `Clear preview cache`.
+- **Optional V2+V3 APK Signing via GitHub Secrets (`.github/workflows/build.yml`):**
+  - Reads `SIGNING_KEY_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`, and `SIGNING_KEY_PASSWORD` when configured, verifies signed APK with `tools/apk_check.py`, and deletes temp signing files with `if: always()`. Falls back to `--unsigned` if secrets are not set yet.
+
 ### Planned Next (One Step at a Time)
 1. **Optional UI polish:** Add missing `Clear Preview Cache` button and `Cache Mode` setting (without duplicating existing GPU, Proxy, or Preview Quality settings).
 2. **Cloud build verification:** Push to GitHub repository `Alight_Motion_Stable` and run GitHub Actions (`compat-apk` + `verify`).

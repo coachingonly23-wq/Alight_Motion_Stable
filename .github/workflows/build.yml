@@ -81,6 +81,21 @@ jobs:
         with:
           path: ${{ inputs.subdir || '.' }}/third_party/skia
           key: ${{ steps.skia-compat.outputs.cache-primary-key }}
+      - name: Prepare signing config (if GitHub Secrets are set)
+        id: signing
+        env:
+          SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          if [ -n "$SIGNING_KEY_BASE64" ] && [ -n "$SIGNING_STORE_PASSWORD" ] && [ -n "$SIGNING_KEY_ALIAS" ] && [ -n "$SIGNING_KEY_PASSWORD" ]; then
+            printf '%s' "$SIGNING_KEY_BASE64" | base64 -d > release.jks
+            printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$SIGNING_STORE_PASSWORD" "$SIGNING_KEY_ALIAS" "$SIGNING_KEY_PASSWORD" > signing.properties
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build the compat APK
         run: |
           if [ "${{ inputs.include_compat32 || false }}" = "true" ]; then
@@ -88,12 +103,17 @@ jobs:
           else
             ./gradlew -PamTest=true :app:assembleCompatRelease --no-daemon
           fi
-      - name: Check unsigned APK packaging
+      - name: Clean temporary signing files
+        if: always()
+        run: rm -f release.jks signing.properties
+      - name: Check APK packaging
         run: |
+          SIGN_FLAG="--unsigned"
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then SIGN_FLAG=""; fi
           if [ "${{ inputs.include_compat32 || false }}" = "true" ]; then
-            python3 tools/apk_check.py --unsigned android/build/outputs/apk/compat/release/*.apk android/build/outputs/apk/compat32/release/*.apk
+            python3 tools/apk_check.py $SIGN_FLAG android/build/outputs/apk/compat/release/*.apk android/build/outputs/apk/compat32/release/*.apk
           else
-            python3 tools/apk_check.py --unsigned android/build/outputs/apk/compat/release/*.apk
+            python3 tools/apk_check.py $SIGN_FLAG android/build/outputs/apk/compat/release/*.apk
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

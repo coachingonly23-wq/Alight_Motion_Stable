@@ -173,7 +173,7 @@ internal fun DrawerCog(onClick: () -> Unit) {
 @Composable
 internal fun QuickItem(id: String, settings: AppSettings, onAdvanced: () -> Unit, onOpen: (String) -> Unit) {
     when (id) {
-        "app" -> AppCard(settings) { onOpen("whatsNew") }
+        "app" -> AppCard()
         "advanced" -> LinkRow(stringResource(R.string.settings_advanced_open), onClick = onAdvanced)
         "language" -> LinkRow(stringResource(R.string.settings_language), currentLanguage(LocalContext.current).nativeName) { onOpen(id) }
         "help" -> Column(verticalArrangement = Arrangement.spacedBy(CardGap)) {
@@ -209,8 +209,8 @@ internal fun QuickItem(id: String, settings: AppSettings, onAdvanced: () -> Unit
     }
 }
 
-internal val QuickDefault = listOf("app", "advanced", "theme", "language", "help", "tutorial", "about", "report", "discord", "crash")
-internal val QuickAll = QuickDefault + listOf("accent", "font", "duration", "vibration", "transition")
+internal val QuickDefault = listOf("app", "advanced", "theme", "language", "help", "tutorial", "about", "crash")
+internal val QuickAll = QuickDefault + listOf("report", "discord", "accent", "font", "duration", "vibration", "transition")
 
 internal fun quickSettings(saved: List<String>?): List<String> = saved?.let { (listOf("app") + it.map(String::trim)).filter { id -> id in QuickAll }.distinct() } ?: QuickDefault
 
@@ -239,27 +239,11 @@ private fun QuickCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun AppCard(settings: AppSettings, onWhatsNew: () -> Unit) {
-    val context = LocalContext.current
+private fun AppCard() {
     val version = app.absentmotion.platform.appVersion().trim()
-    val notes = remember { WhatsNewNotes.currentName(context) != null }
     Column(Modifier.padding(horizontal = 6.dp).fillMaxWidth().clip(PanelShape).background(PanelColor).padding(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 12.dp)) {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Column(Modifier.widthIn(max = 140.dp).padding(end = 8.dp)) {
-                Text("AbsentMotion", color = Am.HomeInk, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                if (version.isNotEmpty()) Text(stringResource(R.string.about_version, version.keptLeftToRight()), color = Am.HomeMid, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Pill(stringResource(R.string.update_check_now), Am.Navy, Am.OnNavy, Modifier.weight(1f, fill = false), pad = 12.dp, busy = Updates.checking) { Updates.check(context, settings, manual = true) }
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (notes) Pill(stringResource(R.string.settings_whats_new), Am.Card, Am.HomeInk, onClick = onWhatsNew)
-            val on = settings.autoUpdateCheck
-            Pill(
-                stringResource(if (on) R.string.settings_auto_check_on else R.string.settings_auto_check_off), Am.Card, Am.HomeInk,
-                Modifier.toggleable(value = on, role = androidx.compose.ui.semantics.Role.Switch) { settings.chooseUpdates(it) },
-            )
-        }
+        Text("AbsentMotion", color = Am.HomeInk, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        if (version.isNotEmpty()) Text(stringResource(R.string.about_version, version.keptLeftToRight()), color = Am.HomeMid, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -491,12 +475,9 @@ internal fun PlaybackAdvancedRows(settings: AppSettings) {
     Divider(10.dp)
     if (app.absentmotion.platform.PlatformFeatures.graphicsChoice) {
         val now = stringResource(R.string.settings_graphics_note, if (app.absentmotion.Tier.openGl) "OpenGL" else "Vulkan")
-        ChoicesBlock(R.string.settings_graphics, note = {
-            Text(if (settings.openGl) now else now + " " + stringResource(R.string.settings_graphics_hint), Modifier.padding(horizontal = 10.dp),
-                color = Am.HomeMid, fontSize = 12.sp, lineHeight = 16.sp)
-        }) {
-            Choices(listOf(R.string.settings_graphics_auto, R.string.settings_graphics_opengl), if (settings.openGl) 1 else 0) { settings.openGl = it == 1 }
-        }
+        Text(stringResource(R.string.settings_graphics), Modifier.padding(horizontal = 10.dp, vertical = 4.dp), color = Am.HomeInk, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(now, Modifier.padding(horizontal = 10.dp), color = Am.HomeMid, fontSize = 12.sp, lineHeight = 16.sp)
+        Spacer(Modifier.height(6.dp))
         Divider(10.dp)
     }
     if (!DESK && app.absentmotion.platform.PlatformFeatures.ffamp) {
@@ -853,11 +834,7 @@ internal fun Divider(inset: androidx.compose.ui.unit.Dp) {
 }
 
 @Composable
-internal fun UpdateSettings(settings: AppSettings) {
-    val context = LocalContext.current
-    SwitchRow(stringResource(R.string.update_check_on_open), settings.autoUpdateCheck, enabled = true) { settings.chooseUpdates(it) }
-    Divider(10.dp)
-    ActionRow(stringResource(R.string.update_check_now), busy = Updates.checking) { Updates.check(context, settings, manual = true) }
+internal fun UpdateSettings(@Suppress("UNUSED_PARAMETER") settings: AppSettings) {
     val version = app.absentmotion.platform.appVersion().trim()
     if (version.isNotEmpty()) {
         val spoken = stringResource(R.string.about_version, version)

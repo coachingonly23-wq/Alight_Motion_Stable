@@ -214,13 +214,53 @@ File: tools/apk_check.py
   * Keeps all other APK integrity checks (16 KB alignment, minSdk, non-debuggable, slow assets, packaging) active.
 
 ------------------------------------------------------------------------
-12. DOCUMENTATION UPDATED
+12. BUILD V2 UPDATES (REAL-DEVICE FEEDBACK & SIGNING)
 ------------------------------------------------------------------------
-- README.md : Updated "Alight_Motion_Stable Fork Changelog & Roadmap" with side-by-side package ID (-PamTest=true), Clear Preview Cache button, i18n CI fix, Fix 5 revert, LowMemoryDevice() caps, Adreno 610/612 OpenGL ES default, and InheritEffects optimization.
+File: shared/kotlin/app/absentmotion/library/AppSettings.kt
+- Changed openGlState default from prefs.getBoolean("graphicsOpenGl", false) to prefs.getBoolean("graphicsOpenGl", true).
+- Changed lighterPreview default on Android to true (weakComputer || !PlatformFeatures.desktop) in both property getter and companion helper AppSettings.lighterPreview(context).
+  * Benefit: Automatically enables LOW audio resampling and 720p/1080p auto-proxies on Android while keeping export quality 100% untouched.
+
+File: shared/kotlin/app/absentmotion/media/VideoProxies.kt
+- Changed lighter auto-proxy threshold in line 380 from min(width, height) >= ProxyRules.MAX_SHORT_SIDE (1080) to min(width, height) >= 720.
+  * Did NOT modify ProxyRules.needed() or ProxyRules.MAX_SHORT_SIDE so ProxyRulesTest.kt remains 100% passing.
+- Kept FFamp as default media engine (true) after real-device testing showed FFamp 1-3% smoother than Standard.
+
+File: shared/kotlin/app/absentmotion/editor/StructureActions.kt
+- Added attrs["adjustment"] = "true" inside addAdjustmentLayer() (100% backward-compatible with original AbsentMotion XML).
+
+File: shared/kotlin/app/absentmotion/ui/editor/StructureUi.kt
+- Moved Adjustment ObjectTile to Row 1, Position 1 (before Camera, Light, Null).
+
+File: shared/kotlin/app/absentmotion/ui/editor/panels/EffectsPanel.kt
+- Kept Copy Background (absent.backdrop) visible at index 0 on adjustment="true" layers so users can still tap it and toggle spill (Effects Reach Outside), mask, and mix.
+- Locked index 0 (locked = true): disabled delete button, swipe-to-delete, hover-delete, duplicate menu row, and reorder grip; guarded move() lambdas with (!lockFirst || (from > 0 && to > 0)) in both rail and mobile layouts.
+
+File: shared/kotlin/app/absentmotion/ui/home/SettingsDrawer.kt
+- Removed "report" and "discord" from QuickDefault (kept in QuickAll so saved preferences never break).
+- Simplified AppCard() to show only AbsentMotion title + version (removed Check for updates, What's New, Auto check pill).
+- Replaced Graphics Automatic/OpenGL picker with clean active backend readout ("Now using OpenGL").
+- Removed UpdateSettings() switch/button rows (kept version text).
+
+File: shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt
+- Removed Check for updates and What's New buttons from AppCard (updated header label to "AbsentMotion Test").
+- Removed Report issue, Suggest a feature, and Join Discord from SupportCard (kept Crash logs and About).
+- Removed update_check_on_open switch card from SettingsSection.Advanced.
+- Cleaned up unused imports (CircularProgressIndicator, alpha, LocalUriHandler) and kept LocalContext (used by Language summary).
+
+File: .github/workflows/build.yml
+- Added optional V2+V3 signing step reading GitHub Secrets (SIGNING_KEY_BASE64, SIGNING_STORE_PASSWORD, SIGNING_KEY_ALIAS, SIGNING_KEY_PASSWORD).
+- Always removes temporary release.jks and signing.properties after build (if: always()).
+- Runs tools/apk_check.py without --unsigned when signed, or with --unsigned fallback if secrets are not configured yet.
+
+------------------------------------------------------------------------
+13. DOCUMENTATION UPDATED
+------------------------------------------------------------------------
+- README.md : Updated "Alight_Motion_Stable Fork Changelog & Roadmap" with Build v2 updates, side-by-side package ID (-PamTest=true), Clear Preview Cache button, i18n CI fix, Fix 5 revert, LowMemoryDevice() caps, Adreno 610/612 OpenGL ES default, and InheritEffects optimization.
 - readme2.txt : Updated this detailed line-by-line change log file.
 
 ------------------------------------------------------------------------
-13. NEXT PLANNED STEPS
+14. NEXT PLANNED STEPS
 ------------------------------------------------------------------------
 - Upload/push this repository to GitHub as Alight_Motion_Stable (remember to check/fork FFamp submodule!).
 - Run GitHub Actions workflow: build (compat-apk + verify).

@@ -109,6 +109,7 @@ fun EditorState.addAdjustmentLayer() {
     attrs["s"] = ".rect"
     attrs["fillType"] = "color"
     attrs["mediaFillMode"] = "fill"
+    attrs["adjustment"] = "true"
     val backdrop = XmlNode(
         "effect",
         mapOf("id" to "absent.backdrop"),

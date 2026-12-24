@@ -43,7 +43,7 @@ class AppSettings(private val context: Context) {
     private var rotateFreeState by mutableStateOf(prefs.getBoolean("rotateFree", false))
     private var moveXyzRotationState by mutableStateOf(prefs.getBoolean("moveXyzRotation", false))
     private var legacyRotationDialState by mutableStateOf(prefs.getBoolean("legacyRotationDial", false))
-    private var openGlState by mutableStateOf(prefs.getBoolean("graphicsOpenGl", false))
+    private var openGlState by mutableStateOf(prefs.getBoolean("graphicsOpenGl", true))
     private var ffampState by mutableStateOf(app.absentmotion.media.ffampChosen(prefs))
 
     private var themeState by mutableStateOf(Themes.firstChoice(prefs.getString("theme", null), prefs.getInt("onboarding", 0), prefs.getBoolean("lookChosen", false)))
@@ -125,7 +125,7 @@ class AppSettings(private val context: Context) {
     val weakComputer: Boolean get() = app.absentmotion.platform.weakComputer()
 
     var lighterPreview: Boolean
-        get() = lighterPreviewState ?: weakComputer
+        get() = lighterPreviewState ?: (weakComputer || !app.absentmotion.platform.PlatformFeatures.desktop)
         set(value) {
             lighterPreviewState = value
             prefs.edit().putBoolean(LIGHTER_PREVIEW, value).apply()
@@ -653,7 +653,7 @@ class AppSettings(private val context: Context) {
     companion object {
         const val LIGHTER_PREVIEW = "lighterPreview"
         fun lighterPreview(context: Context): Boolean = context.getSharedPreferences("settings", Context.MODE_PRIVATE).let { prefs ->
-            if (prefs.contains(LIGHTER_PREVIEW)) prefs.getBoolean(LIGHTER_PREVIEW, false) else app.absentmotion.platform.weakComputer()
+            if (prefs.contains(LIGHTER_PREVIEW)) prefs.getBoolean(LIGHTER_PREVIEW, false) else (app.absentmotion.platform.weakComputer() || !app.absentmotion.platform.PlatformFeatures.desktop)
         }
         val LAYER_DURATIONS = listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30, 45, 60)
         fun vibrates(context: Context) = context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("trimLimitVibration", true)
