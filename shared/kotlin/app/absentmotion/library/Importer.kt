@@ -157,7 +157,7 @@ class Importer(
         var written = limits.unpacked
         val ids = ArrayList<String>()
         val saved = ArrayList<ImportReport>()
-        val rawXmlLimit = maxOf(limits.sceneText, OwnXml)
+        val rawXmlLimit = minOf(maxOf(limits.sceneText, OwnXml), MaxRawXmlCache)
         val rawXml = LinkedHashMap<String, ByteArray>()
         var rawXmlBytes = 0L
         var needXmlPass = false
@@ -197,18 +197,23 @@ class Importer(
                         }
                     }
                     name.endsWith(".xml", ignoreCase = true) && leaf(name) != "DOMDocument.xml" -> if (!needXmlPass) {
-                        val remaining = (rawXmlLimit.toLong() - rawXmlBytes).coerceAtMost(OwnXml.toLong()).toInt()
-                        if (remaining <= 0) {
+                        if (name in rawXml) {
                             needXmlPass = true
                             rawXml.clear()
                         } else {
-                            val bytes = input.readAtMost(remaining + 1)
-                            if (bytes.size > remaining) {
+                            val remaining = (rawXmlLimit.toLong() - rawXmlBytes).coerceAtMost(OwnXml.toLong()).toInt()
+                            if (remaining <= 0) {
                                 needXmlPass = true
                                 rawXml.clear()
                             } else {
-                                rawXmlBytes += bytes.size
-                                rawXml[name] = bytes
+                                val bytes = input.readAtMost(remaining + 1)
+                                if (bytes.size > remaining) {
+                                    needXmlPass = true
+                                    rawXml.clear()
+                                } else {
+                                    rawXmlBytes += bytes.size
+                                    rawXml[name] = bytes
+                                }
                             }
                         }
                     }
@@ -462,6 +467,7 @@ class Importer(
 
     companion object {
         private const val MaxXml = 16 shl 20
+        private const val MaxRawXmlCache = 4 shl 20
         const val OwnXml = 64 shl 20
         private const val OwnMark = " am=\"app.absentmotion\""
         private const val MaxFlaMedia = 256 shl 20
@@ -589,7 +595,7 @@ class Importer(
                 exists = { uri -> runCatching { context.contentResolver.openAssetFileDescriptor(Uri.parse(uri), "r")?.use { true } }.getOrNull() == true },
                 canRun = { catalog.find(it) != null || it.endsWith(".textspacing") },
                 hasFont = { fonts.localFile(it) != null },
-                googleFont = { font -> app.absentmotion.fonts.googleFontFor(FontName.parse(font).family, kotlinx.coroutines.runBlocking { fonts.googleFonts(allowNetwork = false) })?.xml },
+                googleFont = { font -> app.absentmotion.fonts.googleFontFor(FontName.parse(font).family, kotlinx.coroutines.runBlocking { fonts.cachedGoogleFonts() })?.xml },
                 relink = { MediaRelink.relink(context, it) },
                 migration = EffectMigration.read(context, catalog),
                 fonts = File(context.filesDir, "fonts/imported"),

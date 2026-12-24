@@ -110,13 +110,15 @@ class FontLibrary(context: Context) {
     private val googleList = File(this.context.cacheDir, "google-fonts.json")
     @Volatile private var googleCache: Pair<Long, List<GoogleFamily>>? = null
     @Volatile private var googleListFailed = 0L
-    suspend fun googleFonts(allowNetwork: Boolean = true): List<GoogleFamily> = withContext(Dispatchers.IO) {
+    suspend fun cachedGoogleFonts(): List<GoogleFamily> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         googleCache?.takeIf { it.second.isNotEmpty() && now - it.first in 0 until GoogleFonts.MAX_AGE }?.let { return@withContext it.second }
-        if (!allowNetwork) {
-            return@withContext (if (googleList.isFile) GoogleFonts.parse(googleList.readText()) else emptyList())
-                .also { if (it.isNotEmpty()) googleCache = googleList.lastModified() to it }
-        }
+        (if (googleList.isFile) runCatching { GoogleFonts.parse(googleList.readText()) }.getOrDefault(emptyList()) else emptyList())
+            .also { if (it.isNotEmpty()) googleCache = googleList.lastModified() to it }
+    }
+    suspend fun googleFonts(): List<GoogleFamily> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        googleCache?.takeIf { it.second.isNotEmpty() && now - it.first in 0 until GoogleFonts.MAX_AGE }?.let { return@withContext it.second }
         if (now - googleListFailed < 60_000) return@withContext googleCache?.second.orEmpty()
         GoogleFonts.load(googleList, now) { request(GoogleFonts.URL) { it.reader().readText() } }
             .also {

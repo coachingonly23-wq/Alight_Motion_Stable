@@ -704,6 +704,7 @@ class MainActivity : ComponentActivity() {
             if (!fromLink && !quiet) failure?.let { importFailed = it }
             if (presetsAdded > 0) Toast.makeText(this@MainActivity, getString(R.string.community_added_preset), Toast.LENGTH_SHORT).show()
             if (reports.isNotEmpty() && !fromLink && !quiet && homeBatch == null) imported = reports
+            val asyncFinish = !fromLink && !quiet && reports.isNotEmpty()
             val finishReports: suspend () -> Unit = {
                 var drawn = false
                 for (report in reports) if (!report.template) {
@@ -718,6 +719,7 @@ class MainActivity : ComponentActivity() {
                             ),
                         )
                     }
+                    if (asyncFinish && withContext(Dispatchers.Main) { editor != null }) continue
                     drawn = saveThumbnail(scene, scene.totalTime / 2, report.id) || drawn
                     if (fromLink) {
                         progress?.report(
@@ -743,7 +745,7 @@ class MainActivity : ComponentActivity() {
                 }
                 if (drawn) withContext(Dispatchers.Main) { projectsChanged++ }
             }
-            if (!fromLink && !quiet && reports.isNotEmpty()) lifecycleScope.launch(Dispatchers.IO) {
+            if (asyncFinish) lifecycleScope.launch(Dispatchers.IO) {
                 try { finishReports() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Log.w("AMImport", "post-import thumbnail/font step failed", e) }
             }
             else finishReports()

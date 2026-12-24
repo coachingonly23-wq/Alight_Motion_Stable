@@ -524,16 +524,16 @@ Note: _PATCH_FOR_GITHUB_V10.zip is cumulative (all Build v5 + v6 + v7 + v8 + v9 
 22. BUILD V11 UPDATES (PROJECT IMPORT HANG FIXES)
 ------------------------------------------------------------------------
 File: shared/kotlin/app/absentmotion/library/Importer.kt
-- Cached .xml (except DOMDocument.xml) and effects/*.json entries in Pass 1 within rawXmlLimit (maxOf(limits.sceneText, OwnXml)) and AddedEffectBundleLimit, eliminating Pass 2 full-ZIP decompression for normal .amproj / .absproj packages (falls back to Pass 2 if limits are exceeded). Cleared caches before Pass 3 and before fromFla().
+- Cached .xml (except DOMDocument.xml) and effects/*.json entries in Pass 1 within MaxRawXmlCache (4 MiB) and AddedEffectBundleLimit, eliminating Pass 2 full-ZIP decompression for normal .amproj / .absproj packages (falls back to Pass 2 on duplicate entry names or if limits are exceeded). Cleared caches before Pass 3 and before fromFla().
 - Reused parsedRoots from the media move loop instead of calling check(scenes[i], ours) twice per scene.
-- Called fonts.googleFonts(allowNetwork = false) in Importer.forApp() so offline/slow networks cannot block import with 10s connect + 10s read timeouts.
+- Called fonts.cachedGoogleFonts() in Importer.forApp() so offline/slow networks cannot block import with 10s connect + 10s read timeouts.
 
 File: shared/kotlin/app/absentmotion/fonts/FontLibrary.kt
 - Added @Volatile googleCache in-memory cache and marked googleListFailed @Volatile.
-- Added allowNetwork: Boolean = true parameter to googleFonts() (defaults true so existing callers are unchanged).
+- Added cachedGoogleFonts() and kept zero-arg googleFonts() signature intact so FontBrowser.kt library::googleFonts compiles cleanly.
 
 File: android/src/main/kotlin/app/absentmotion/MainActivity.kt
-- Extracted post-import fetchMissing() + saveThumbnail() into finishReports; for !fromLink && !quiet, launched it asynchronously on lifecycleScope.launch(Dispatchers.IO) (posting projectsChanged++ on Dispatchers.Main and logging errors instead of swallowing CancellationException) so import returns immediately after save. Kept fromLink and quiet synchronous.
+- Extracted post-import fetchMissing() + saveThumbnail() into finishReports; for !fromLink && !quiet, launched it asynchronously on lifecycleScope.launch(Dispatchers.IO) (skipping thumbnail capture if editor != null, posting projectsChanged++ on Dispatchers.Main, and logging errors instead of swallowing CancellationException) so import returns immediately after save without interrupting an opened editor. Kept fromLink and quiet synchronous.
 
 Note: _PATCH_FOR_GITHUB_V11.zip is cumulative (all Build v5–v11 files, 24 entries; supersedes v10 and can be applied directly over e4bf4f7ac, v6, v7, v8, v9, or v10).
 

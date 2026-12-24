@@ -212,13 +212,13 @@ This fork targets **Android 8–12+ (`compat` build only)** compiled on **GitHub
 
 ### Build v11 Updates (Project Import Hang Fixes)
 - **`shared/kotlin/app/absentmotion/library/Importer.kt`:**
-  - Cached small `.xml` and `effects/*.json` entries during Pass 1 (bounded by `rawXmlLimit = maxOf(limits.sceneText, OwnXml)` and `AddedEffectBundleLimit`, falling back to Pass 2 if exceeded) so `.amproj` / `.absproj` packages are no longer decompressed a second time just to read scene XMLs.
+  - Cached small `.xml` and `effects/*.json` entries during Pass 1 (capped at `4 MiB` RAM for XML via `MaxRawXmlCache` and `AddedEffectBundleLimit` for effects, falling back to Pass 2 on duplicate entry names or if exceeded) so `.amproj` / `.absproj` packages are no longer decompressed a second time just to read scene XMLs.
   - Reused `parsedRoots` from the move loop instead of calling `check(scenes[i], ours)` (full XML re-parse) twice per scene.
-  - Switched `Importer.forApp()`'s `googleFont` lookup to `fonts.googleFonts(allowNetwork = false)` so offline/slow networks never block project import for up to 20 s per missing font.
+  - Switched `Importer.forApp()`'s `googleFont` lookup to `fonts.cachedGoogleFonts()` so offline/slow networks never block project import for up to 20 s per missing font.
 - **`shared/kotlin/app/absentmotion/fonts/FontLibrary.kt`:**
-  - Added `@Volatile private var googleCache` in-memory cache (`GoogleFonts.MAX_AGE`), marked `googleListFailed` `@Volatile`, and added `allowNetwork: Boolean = true` to `googleFonts()` so repeated missing-font lookups avoid re-reading/parsing `google-fonts.json` from disk.
+  - Added `@Volatile private var googleCache` in-memory cache (`GoogleFonts.MAX_AGE`), marked `googleListFailed` `@Volatile`, and added `cachedGoogleFonts()` (keeping zero-arg `googleFonts()` signature unchanged for `FontBrowser.kt`'s `library::googleFonts` reference).
 - **`android/src/main/kotlin/app/absentmotion/MainActivity.kt`:**
-  - For normal file/home imports (`!fromLink && !quiet`), moved post-import `fetchMissing()` (font downloads) and `saveThumbnail()` (`stillPng()` exact video decode) into `lifecycleScope.launch(Dispatchers.IO)` (updating `projectsChanged++` on `Dispatchers.Main`) so import completes immediately after the project is saved. Kept `fromLink` and `quiet` synchronous.
+  - For normal file/home imports (`!fromLink && !quiet`), moved post-import `fetchMissing()` (font downloads) and `saveThumbnail()` (`stillPng()` exact video decode, skipped if the user already opened an editor) into `lifecycleScope.launch(Dispatchers.IO)` (updating `projectsChanged++` on `Dispatchers.Main`) so import completes immediately after the project is saved. Kept `fromLink` and `quiet` synchronous.
 - **Cumulative:** `_PATCH_FOR_GITHUB_V11.zip` includes all Build v5–v11 changes (`24` files).
 
 ### Planned Next (One Step at a Time)
