@@ -704,43 +704,49 @@ class MainActivity : ComponentActivity() {
             if (!fromLink && !quiet) failure?.let { importFailed = it }
             if (presetsAdded > 0) Toast.makeText(this@MainActivity, getString(R.string.community_added_preset), Toast.LENGTH_SHORT).show()
             if (reports.isNotEmpty() && !fromLink && !quiet && homeBatch == null) imported = reports
-            var drawn = false
-            for (report in reports) if (!report.template) {
-                val scene = withContext(Dispatchers.IO) { store.load(report.id)?.also { engine.fonts?.fetchMissing(it) } } ?: continue
-                if (fromLink) {
-                    val sizeBytes = withContext(Dispatchers.IO) { uris.firstOrNull()?.path?.let { java.io.File(it).length() } ?: 0L }
-                    progress?.report(
-                        app.absentmotion.library.LinkImportUpdate(
-                            fraction = 0.95f,
-                            title = scene.title,
-                            detail = app.absentmotion.ui.home.linkSceneDetails(scene, sizeBytes, report.community?.creator),
-                        ),
-                    )
+            val finishReports: suspend () -> Unit = {
+                var drawn = false
+                for (report in reports) if (!report.template) {
+                    val scene = withContext(Dispatchers.IO) { store.load(report.id)?.also { engine.fonts?.fetchMissing(it) } } ?: continue
+                    if (fromLink) {
+                        val sizeBytes = withContext(Dispatchers.IO) { uris.firstOrNull()?.path?.let { java.io.File(it).length() } ?: 0L }
+                        progress?.report(
+                            app.absentmotion.library.LinkImportUpdate(
+                                fraction = 0.95f,
+                                title = scene.title,
+                                detail = app.absentmotion.ui.home.linkSceneDetails(scene, sizeBytes, report.community?.creator),
+                            ),
+                        )
+                    }
+                    drawn = saveThumbnail(scene, scene.totalTime / 2, report.id) || drawn
+                    if (fromLink) {
+                        progress?.report(
+                            app.absentmotion.library.LinkImportUpdate(
+                                fraction = 0.99f,
+                                thumbnail = store.thumbnailFile(report.id).takeIf { it.exists() },
+                            ),
+                        )
+                    }
+                } else if (fromLink) {
+                    val scene = withContext(Dispatchers.IO) { templates.load(report.id) }
+                    if (scene != null) {
+                        val sizeBytes = withContext(Dispatchers.IO) { uris.firstOrNull()?.path?.let { java.io.File(it).length() } ?: 0L }
+                        progress?.report(
+                            app.absentmotion.library.LinkImportUpdate(
+                                fraction = 0.96f,
+                                title = scene.title,
+                                detail = app.absentmotion.ui.home.linkSceneDetails(scene, sizeBytes, report.community?.creator),
+                                thumbnail = withContext(Dispatchers.IO) { templates.list().firstOrNull { it.id == report.id }?.thumbnail },
+                            ),
+                        )
+                    }
                 }
-                drawn = saveThumbnail(scene, scene.totalTime / 2, report.id) || drawn
-                if (fromLink) {
-                    progress?.report(
-                        app.absentmotion.library.LinkImportUpdate(
-                            fraction = 0.99f,
-                            thumbnail = store.thumbnailFile(report.id).takeIf { it.exists() },
-                        ),
-                    )
-                }
-            } else if (fromLink) {
-                val scene = withContext(Dispatchers.IO) { templates.load(report.id) }
-                if (scene != null) {
-                    val sizeBytes = withContext(Dispatchers.IO) { uris.firstOrNull()?.path?.let { java.io.File(it).length() } ?: 0L }
-                    progress?.report(
-                        app.absentmotion.library.LinkImportUpdate(
-                            fraction = 0.96f,
-                            title = scene.title,
-                            detail = app.absentmotion.ui.home.linkSceneDetails(scene, sizeBytes, report.community?.creator),
-                            thumbnail = withContext(Dispatchers.IO) { templates.list().firstOrNull { it.id == report.id }?.thumbnail },
-                        ),
-                    )
-                }
+                if (drawn) withContext(Dispatchers.Main) { projectsChanged++ }
             }
-            if (drawn) projectsChanged++
+            if (!fromLink && !quiet && reports.isNotEmpty()) lifecycleScope.launch(Dispatchers.IO) {
+                try { finishReports() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Log.w("AMImport", "post-import thumbnail/font step failed", e) }
+            }
+            else finishReports()
             if (fromLink || quiet) failure?.let { throw ProjectLinkImportFailure(it) }
             reports
         }

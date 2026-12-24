@@ -108,11 +108,21 @@ class FontLibrary(context: Context) {
             ?: files.first().nameWithoutExtension.substringBefore('-').replace(Regex("(?<=[a-z])(?=[A-Z])"), " "))
     }.filterNot { it.family.startsWith(".") }.distinctBy { familyKey(it.family) }.sortedWith(compareBy({ it.family.startsWith("Noto") }, { it.family.lowercase() }))
     private val googleList = File(this.context.cacheDir, "google-fonts.json")
-    private var googleListFailed = 0L
-    suspend fun googleFonts(): List<GoogleFamily> = withContext(Dispatchers.IO) {
-        if (System.currentTimeMillis() - googleListFailed < 60_000) return@withContext emptyList()
-        GoogleFonts.load(googleList, System.currentTimeMillis()) { request(GoogleFonts.URL) { it.reader().readText() } }
-            .also { if (it.isEmpty()) googleListFailed = System.currentTimeMillis() }
+    @Volatile private var googleCache: Pair<Long, List<GoogleFamily>>? = null
+    @Volatile private var googleListFailed = 0L
+    suspend fun googleFonts(allowNetwork: Boolean = true): List<GoogleFamily> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        googleCache?.takeIf { it.second.isNotEmpty() && now - it.first in 0 until GoogleFonts.MAX_AGE }?.let { return@withContext it.second }
+        if (!allowNetwork) {
+            return@withContext (if (googleList.isFile) GoogleFonts.parse(googleList.readText()) else emptyList())
+                .also { if (it.isNotEmpty()) googleCache = googleList.lastModified() to it }
+        }
+        if (now - googleListFailed < 60_000) return@withContext googleCache?.second.orEmpty()
+        GoogleFonts.load(googleList, now) { request(GoogleFonts.URL) { it.reader().readText() } }
+            .also {
+                if (it.isEmpty()) googleListFailed = now
+                else googleCache = now to it
+            }
     }
     private val systemFamilies = ConcurrentHashMap<String, List<Font>>()
     private val collectionFaces: Map<File, List<Font>> by lazy {

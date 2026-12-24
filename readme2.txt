@@ -511,7 +511,7 @@ File: android/src/main/kotlin/app/absentmotion/engine/EngineThread.kt
 - Added staleSinceNs, staleForce, staleRender, and cancelStaleRender().
 - In renderNow(), when !sceneChanged && playing && videoState == PREVIEW_VIDEO_SHOWN && !staleForce, defer rendering by up to (750L / fps).coerceIn(8L, 25L) ms (25 ms at 30 fps, 12 ms at 60 fps) so VideoLibrary.ready() can trigger a single PREVIEW_VIDEO_READY render instead of double-rendering stale + fresh frames.
 - Replaced renderPosted with atomic renderKind (0/1/2 max-coalescing) and tracked pictureVersion/renderedPictureVersion/renderedSerial/renderedTarget to skip redundant videoFrameReady() renders while still updating renderedView.value when exact.
-- Bumped pictureVersion on setVideoPicture, setPicture, setModel, updateAddedEffects, moshStart/moshFrame, videoTrailFrame, and setEngineScene; removed premature requestRender() in moshStart/moshFrame.
+- Bumped pictureVersion on setVideoPicture, setPicture, setModel, updateAddedEffects, moshStart/moshFrame, videoTrailFrame, setEngineScene, and prepareTextTime; removed premature requestRender() in moshStart/moshFrame.
 - Cancelled staleRender on PREVIEW_VIDEO_WAIT, capturing, mediaJob?.isActive, actual render, setPlaying(false) (flushing if staleSinceNs != 0L), and close().
 
 File: android/src/main/kotlin/app/absentmotion/platform/AndroidPlatform.kt & shared/kotlin/app/absentmotion/ui/editor/Preview.kt
@@ -521,13 +521,30 @@ File: android/src/main/kotlin/app/absentmotion/platform/AndroidPlatform.kt & sha
 Note: _PATCH_FOR_GITHUB_V10.zip is cumulative (all Build v5 + v6 + v7 + v8 + v9 + v10 files, 21 entries; can be applied directly over e4bf4f7ac, v6, v7, v8, or v9).
 
 ------------------------------------------------------------------------
-22. DOCUMENTATION UPDATED
+22. BUILD V11 UPDATES (PROJECT IMPORT HANG FIXES)
 ------------------------------------------------------------------------
-- README.md : Updated "Alight_Motion_Stable Fork Changelog & Roadmap" with Build v10 updates.
+File: shared/kotlin/app/absentmotion/library/Importer.kt
+- Cached .xml (except DOMDocument.xml) and effects/*.json entries in Pass 1 within rawXmlLimit (maxOf(limits.sceneText, OwnXml)) and AddedEffectBundleLimit, eliminating Pass 2 full-ZIP decompression for normal .amproj / .absproj packages (falls back to Pass 2 if limits are exceeded). Cleared caches before Pass 3 and before fromFla().
+- Reused parsedRoots from the media move loop instead of calling check(scenes[i], ours) twice per scene.
+- Called fonts.googleFonts(allowNetwork = false) in Importer.forApp() so offline/slow networks cannot block import with 10s connect + 10s read timeouts.
+
+File: shared/kotlin/app/absentmotion/fonts/FontLibrary.kt
+- Added @Volatile googleCache in-memory cache and marked googleListFailed @Volatile.
+- Added allowNetwork: Boolean = true parameter to googleFonts() (defaults true so existing callers are unchanged).
+
+File: android/src/main/kotlin/app/absentmotion/MainActivity.kt
+- Extracted post-import fetchMissing() + saveThumbnail() into finishReports; for !fromLink && !quiet, launched it asynchronously on lifecycleScope.launch(Dispatchers.IO) (posting projectsChanged++ on Dispatchers.Main and logging errors instead of swallowing CancellationException) so import returns immediately after save. Kept fromLink and quiet synchronous.
+
+Note: _PATCH_FOR_GITHUB_V11.zip is cumulative (all Build v5–v11 files, 24 entries; supersedes v10 and can be applied directly over e4bf4f7ac, v6, v7, v8, v9, or v10).
+
+------------------------------------------------------------------------
+23. DOCUMENTATION UPDATED
+------------------------------------------------------------------------
+- README.md : Updated "Alight_Motion_Stable Fork Changelog & Roadmap" with Build v11 updates.
 - readme2.txt : Updated this detailed line-by-line change log file.
 
 ------------------------------------------------------------------------
-23. NEXT PLANNED STEPS
+24. NEXT PLANNED STEPS
 ------------------------------------------------------------------------
 - Upload/push this repository to GitHub as Alight_Motion_Stable (remember to check/fork FFamp submodule!).
 - Run GitHub Actions workflow: build (compat-apk + verify).

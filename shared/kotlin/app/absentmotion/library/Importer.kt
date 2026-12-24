@@ -157,6 +157,13 @@ class Importer(
         var written = limits.unpacked
         val ids = ArrayList<String>()
         val saved = ArrayList<ImportReport>()
+        val rawXmlLimit = maxOf(limits.sceneText, OwnXml)
+        val rawXml = LinkedHashMap<String, ByteArray>()
+        var rawXmlBytes = 0L
+        var needXmlPass = false
+        val rawEffects = LinkedHashMap<String, ByteArray>()
+        var rawEffectBytes = 0
+        var needEffectPass = false
         try {
             onProgress(0.10f)
             eachEntry(open, limits) { name, input ->
@@ -178,30 +185,84 @@ class Importer(
                         packedFonts = manifest.optJSONArray("fonts")?.let { list -> (0 until list.length()).map { list.getJSONObject(it) } }.orEmpty()
                             .filter { it.optString("font").startsWith("imported?") && it.has("entry") }.associate { it.getString("entry") to it.getString("font") }
                     }
+                    name.startsWith("effects/") && name.endsWith(".json", ignoreCase = true) -> if (!needEffectPass) {
+                        val cap = minOf(app.absentmotion.effects.AddedEffectStoredBytes, AddedEffectBundleLimit - rawEffectBytes)
+                        if (cap <= 0) {
+                            needEffectPass = true
+                            rawEffects.clear()
+                        } else {
+                            val bytes = input.readAtMost(cap + 1)
+                            rawEffectBytes += bytes.size.coerceAtMost(cap)
+                            rawEffects[name] = if (bytes.size <= cap && name !in rawEffects) bytes else ByteArray(0)
+                        }
+                    }
+                    name.endsWith(".xml", ignoreCase = true) && leaf(name) != "DOMDocument.xml" -> if (!needXmlPass) {
+                        val remaining = (rawXmlLimit.toLong() - rawXmlBytes).coerceAtMost(OwnXml.toLong()).toInt()
+                        if (remaining <= 0) {
+                            needXmlPass = true
+                            rawXml.clear()
+                        } else {
+                            val bytes = input.readAtMost(remaining + 1)
+                            if (bytes.size > remaining) {
+                                needXmlPass = true
+                                rawXml.clear()
+                            } else {
+                                rawXmlBytes += bytes.size
+                                rawXml[name] = bytes
+                            }
+                        }
+                    }
                 }
             }
             if (sigs == null && links == null) {
-                if (files.any { leaf(it) == "DOMDocument.xml" }) return fromFla(open, files, onProgress)
+                if (files.any { leaf(it) == "DOMDocument.xml" }) {
+                    rawXml.clear()
+                    rawEffects.clear()
+                    return fromFla(open, files, onProgress)
+                }
                 if (files.none { it.endsWith(".xml", ignoreCase = true) }) throw ImportFailed(txt(R.string.library_err_missing_manifest))
                 bare = true
             }
             onProgress(0.25f)
             val declaredProject = projectEntry?.let { find(it, files) ?: throw ImportFailed(txt(R.string.library_err_package_project_missing)) }
             val mediaEntries = (links.orEmpty().values + sigs.orEmpty().values).mapNotNull { find(it, files) }.toSet()
-            eachEntry(open, limits) { name, input ->
-                if (ours && name.startsWith("effects/") && name.endsWith(".json", ignoreCase = true)) {
-                    val cap = minOf(app.absentmotion.effects.AddedEffectStoredBytes, AddedEffectBundleLimit - effectBytes)
-                    val bytes = input.readAtMost(cap + 1)
-                    effectBytes += bytes.size.coerceAtMost(cap)
-                    bundledEffects[name] = if (bytes.size <= cap && name !in bundledEffects) bytes else ByteArray(0)
-                } else if (name == declaredProject || declaredProject == null && name.endsWith(".xml", ignoreCase = true) && name !in mediaEntries) {
-                    val text = readText(input, if (ours) OwnXml else MaxXml)
-                    val isScene = declaredProject != null || runCatching { XmlNode.parse(text.removePrefix("\uFEFF"), XmlNode.IMPORT_NODES).name == "scene" }.getOrDefault(false)
-                    if (isScene) {
-                        if (scenes.size >= limits.scenes) throw ImportFailed(txt(R.string.library_err_too_many_projects, limits.scenes.toString()))
-                        sceneText += text.length
-                        if (sceneText > if (ours) maxOf(limits.sceneText, OwnXml) else limits.sceneText) throw ImportFailed(txt(R.string.library_err_project_files_large))
-                        scenes += text
+            val xmlLimit = if (ours) OwnXml else MaxXml
+            val xmlSceneLimit = if (ours) maxOf(limits.sceneText, OwnXml) else limits.sceneText
+            if (!needXmlPass && (!ours || !needEffectPass)) {
+                if (ours) rawEffects.forEach { (k, v) -> bundledEffects[k] = v }
+                for ((name, bytes) in rawXml) {
+                    if (name == declaredProject || declaredProject == null && name !in mediaEntries) {
+                        if (bytes.size > xmlLimit) throw ImportFailed(if (xmlLimit == MaxXml) txt(R.string.library_err_xml_large) else txt(R.string.library_err_project_too_large, (xmlLimit shr 20).toString()))
+                        val text = bytes.toString(Charsets.UTF_8)
+                        val isScene = declaredProject != null || runCatching { XmlNode.parse(text.removePrefix("\uFEFF"), XmlNode.IMPORT_NODES).name == "scene" }.getOrDefault(false)
+                        if (isScene) {
+                            if (scenes.size >= limits.scenes) throw ImportFailed(txt(R.string.library_err_too_many_projects, limits.scenes.toString()))
+                            sceneText += text.length
+                            if (sceneText > xmlSceneLimit) throw ImportFailed(txt(R.string.library_err_project_files_large))
+                            scenes += text
+                        }
+                    }
+                }
+                rawXml.clear()
+                rawEffects.clear()
+            } else {
+                rawXml.clear()
+                rawEffects.clear()
+                eachEntry(open, limits) { name, input ->
+                    if (ours && name.startsWith("effects/") && name.endsWith(".json", ignoreCase = true)) {
+                        val cap = minOf(app.absentmotion.effects.AddedEffectStoredBytes, AddedEffectBundleLimit - effectBytes)
+                        val bytes = input.readAtMost(cap + 1)
+                        effectBytes += bytes.size.coerceAtMost(cap)
+                        bundledEffects[name] = if (bytes.size <= cap && name !in bundledEffects) bytes else ByteArray(0)
+                    } else if (name == declaredProject || declaredProject == null && name.endsWith(".xml", ignoreCase = true) && name !in mediaEntries) {
+                        val text = readText(input, xmlLimit)
+                        val isScene = declaredProject != null || runCatching { XmlNode.parse(text.removePrefix("\uFEFF"), XmlNode.IMPORT_NODES).name == "scene" }.getOrDefault(false)
+                        if (isScene) {
+                            if (scenes.size >= limits.scenes) throw ImportFailed(txt(R.string.library_err_too_many_projects, limits.scenes.toString()))
+                            sceneText += text.length
+                            if (sceneText > xmlSceneLimit) throw ImportFailed(txt(R.string.library_err_project_files_large))
+                            scenes += text
+                        }
                     }
                 }
             }
@@ -210,9 +271,11 @@ class Importer(
             ids.forEach { File(store.mediaDir(it), ImportMarker).apply { parentFile?.mkdirs(); createNewFile() } }
             val copies = HashMap<String, MutableList<File>>()
             val used = HashSet<String>()
+            val parsedRoots = ArrayList<XmlNode>(scenes.size)
             val moved = scenes.mapIndexed { i, text ->
                 val id = ids[i]
                 val root = check(text, ours)
+                parsedRoots += root
                 used += fontsOf(root)
                 val declared = Scene(root).media.associateBy { it.uri }
                 val entries = root.storedMediaUris().mapNotNull { uri ->
@@ -259,7 +322,7 @@ class Importer(
             onProgress(0.88f)
             val renamedFonts = localFonts.filter { (old, new) -> old != new }
             scenes.indices.forEach { i ->
-                saved += add(ids[i], check(scenes[i], ours).let { root -> if (renamedFonts.isEmpty()) root else root.mapFonts(renamedFonts) }, moved[i])
+                saved += add(ids[i], parsedRoots[i].let { root -> if (renamedFonts.isEmpty()) root else root.mapFonts(renamedFonts) }, moved[i])
                 onProgress(0.88f + 0.12f * (i + 1).toFloat() / scenes.size)
             }
             ids.forEach { File(store.mediaDir(it), ImportMarker).delete(); store.mediaDir(it).delete() }
@@ -526,7 +589,7 @@ class Importer(
                 exists = { uri -> runCatching { context.contentResolver.openAssetFileDescriptor(Uri.parse(uri), "r")?.use { true } }.getOrNull() == true },
                 canRun = { catalog.find(it) != null || it.endsWith(".textspacing") },
                 hasFont = { fonts.localFile(it) != null },
-                googleFont = { font -> app.absentmotion.fonts.googleFontFor(FontName.parse(font).family, kotlinx.coroutines.runBlocking { fonts.googleFonts() })?.xml },
+                googleFont = { font -> app.absentmotion.fonts.googleFontFor(FontName.parse(font).family, kotlinx.coroutines.runBlocking { fonts.googleFonts(allowNetwork = false) })?.xml },
                 relink = { MediaRelink.relink(context, it) },
                 migration = EffectMigration.read(context, catalog),
                 fonts = File(context.filesDir, "fonts/imported"),

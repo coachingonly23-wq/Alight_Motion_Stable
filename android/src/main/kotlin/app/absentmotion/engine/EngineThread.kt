@@ -813,6 +813,7 @@ class EngineThread(private val background: Int, context: Context? = null, privat
         if (physicsTextActive && physicsTime != timeMs) scene?.let {
             engine().applyTextPhysics(physicsText, it, timeMs)
             physicsTime = timeMs
+            pictureVersion++
         }
     }
 

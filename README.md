@@ -204,15 +204,28 @@ This fork targets **Android 8–12+ (`compat` build only)** compiled on **GitHub
   - Real `adb logcat` on Build v7 (`30 fps`) showed Realme 9i 4G (`PID 23206`): `1.42x` (`407/286`) and `1.92x` (`1368/713`, `56.7 renders/sec`), and Redmi Note 7 Pro (`PID 24583`): `1.84x` (`530/288`, `53.1 renders/sec`).
   - Added a bounded grace window (`(750L / fps).coerceIn(8L, 25L)` — `25 ms` at `30 fps`, `12 ms` at `60 fps`) in `renderNow()` when `playing && !sceneChanged && videoState == PREVIEW_VIDEO_SHOWN` so the engine waits briefly for `VideoLibrary.ready()` (`PREVIEW_VIDEO_READY`) instead of double-rendering stale + fresh frames.
   - Uses `staleSinceNs` + `staleForce` so slow/hung decoders never starve; cancels `staleRender` on `PREVIEW_VIDEO_WAIT`, `capturing`, `mediaJob?.isActive`, actual render, `setPlaying(false)` (flushing if a deferred frame was pending), and `close()`.
-  - Replaced `renderPosted` with atomic `renderKind` (`0/1/2` max-coalescing) + `pictureVersion`/`renderedPictureVersion`/`renderedSerial`/`renderedTarget` to skip redundant `videoFrameReady()` renders (still updating `renderedView.value` when `exact`); incremented `pictureVersion` on all engine mutation sites (`setVideoPicture`, `setPicture`, `setModel`, `updateAddedEffects`, `moshStart`/`moshFrame`, `videoTrailFrame`, `setEngineScene`) and removed premature `requestRender()` in `moshStart`/`moshFrame`.
+  - Replaced `renderPosted` with atomic `renderKind` (`0/1/2` max-coalescing) + `pictureVersion`/`renderedPictureVersion`/`renderedSerial`/`renderedTarget` to skip redundant `videoFrameReady()` renders (still updating `renderedView.value` when `exact`); incremented `pictureVersion` on all engine mutation sites (`setVideoPicture`, `setPicture`, `setModel`, `updateAddedEffects`, `moshStart`/`moshFrame`, `videoTrailFrame`, `setEngineScene`, `prepareTextTime`) and removed premature `requestRender()` in `moshStart`/`moshFrame`.
 - **`android/src/main/kotlin/app/absentmotion/platform/AndroidPlatform.kt` & `shared/kotlin/app/absentmotion/ui/editor/Preview.kt`:**
   - Returned early in `SceneStillOverlay` when `still == null || presented === mine` before calling `engine.requested.collectAsState()` (stops 30 Hz empty recomposition during playback).
   - Returned early in `ColliderOverlay` when no collider effect exists before reading `state.sampleMs` (stops 30 Hz list allocations during playback).
 - **Cumulative:** `_PATCH_FOR_GITHUB_V10.zip` includes all Build v5 + v6 + v7 + v8 + v9 + v10 changes (`21` files).
 
+### Build v11 Updates (Project Import Hang Fixes)
+- **`shared/kotlin/app/absentmotion/library/Importer.kt`:**
+  - Cached small `.xml` and `effects/*.json` entries during Pass 1 (bounded by `rawXmlLimit = maxOf(limits.sceneText, OwnXml)` and `AddedEffectBundleLimit`, falling back to Pass 2 if exceeded) so `.amproj` / `.absproj` packages are no longer decompressed a second time just to read scene XMLs.
+  - Reused `parsedRoots` from the move loop instead of calling `check(scenes[i], ours)` (full XML re-parse) twice per scene.
+  - Switched `Importer.forApp()`'s `googleFont` lookup to `fonts.googleFonts(allowNetwork = false)` so offline/slow networks never block project import for up to 20 s per missing font.
+- **`shared/kotlin/app/absentmotion/fonts/FontLibrary.kt`:**
+  - Added `@Volatile private var googleCache` in-memory cache (`GoogleFonts.MAX_AGE`), marked `googleListFailed` `@Volatile`, and added `allowNetwork: Boolean = true` to `googleFonts()` so repeated missing-font lookups avoid re-reading/parsing `google-fonts.json` from disk.
+- **`android/src/main/kotlin/app/absentmotion/MainActivity.kt`:**
+  - For normal file/home imports (`!fromLink && !quiet`), moved post-import `fetchMissing()` (font downloads) and `saveThumbnail()` (`stillPng()` exact video decode) into `lifecycleScope.launch(Dispatchers.IO)` (updating `projectsChanged++` on `Dispatchers.Main`) so import completes immediately after the project is saved. Kept `fromLink` and `quiet` synchronous.
+- **Cumulative:** `_PATCH_FOR_GITHUB_V11.zip` includes all Build v5–v11 changes (`24` files).
+
 ### Planned Next (One Step at a Time)
-1. **Cloud build verification:** Push `_PATCH_FOR_GITHUB_V10.zip` to GitHub repository `Alight_Motion_Stable` and run GitHub Actions (`compat-apk` + `verify`).
-2. **Device testing:** Test on Realme 9i 4G & Redmi Note 7 Pro with the **exact same video** and collect both `AMCache` (`renders` vs `frames`) and `AMPlay` (`meanMs`/`maxMs`/`slow16`/`slow33`).
+1. **Cloud build verification:** Push `_PATCH_FOR_GITHUB_V11.zip` to GitHub repository `Alight_Motion_Stable` and run GitHub Actions (`compat-apk` + `verify`).
+2. **Device testing:** Test on Realme 9i 4G & Redmi Note 7 Pro:
+   - Import the lagging `.amproj` / `.absproj` / `.xml` project and verify it finishes without hanging.
+   - Play 10–20 s on the exact same 1 video and collect both `AMCache` (`renders` vs `frames`) and `AMPlay` (`meanMs`/`maxMs`/`slow16`/`slow33`).
 3. **Full changelog:** See `readme2.txt` for a line-by-line log of every change, addition, and removal.
 
 ## What it does
