@@ -2155,6 +2155,14 @@ void EffectRuntime::forgetHeld(bool caches) {
     }
 }
 
+void EffectRuntime::forgetHeldLayer(int64_t layerId) {
+    std::lock_guard<std::mutex> lock(fHeldLock);
+    for (auto it = fHeld.begin(); it != fHeld.end();) {
+        if (std::get<0>(it->first) == layerId) it = fHeld.erase(it);
+        else ++it;
+    }
+}
+
 sk_sp<SkImage> EffectRuntime::held(SkCanvas* canvas, const Scene& scene, const Layer& layer, double timeMs, const SkRect& bounds, SkIRect* taken,
                                    SkIRect* subset, SkMatrix* fromDevice) const {
     const float rate = layer.stepRate(timeMs);

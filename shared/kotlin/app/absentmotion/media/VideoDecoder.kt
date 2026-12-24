@@ -3,7 +3,6 @@ package app.absentmotion.media
 import app.absentmotion.platform.alias
 import app.absentmotion.platform.hardware
 import app.absentmotion.platform.intOr
-import app.absentmotion.platform.numberOf
 import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -19,25 +18,14 @@ import app.absentmotion.R
 import app.absentmotion.export.ExportError
 import app.absentmotion.i18n.txt
 
-internal fun MediaCodec.configureFitting(format: MediaFormat, surface: android.view.Surface?, flags: Int = 0, fallback: (() -> MediaFormat)? = null) {
+internal fun MediaCodec.configureFitting(format: MediaFormat, surface: android.view.Surface?, flags: Int = 0) {
     try {
         configure(format, surface, null, flags)
     } catch (e: MediaCodec.CodecException) {
         Log.w("AMVideo", "$name refused real-time work, asking for best effort", e)
         reset()
-        val retry = fallback?.invoke() ?: format
-        retry.setInteger(MediaFormat.KEY_PRIORITY, 1)
-        configure(retry, surface, null, flags)
-    } catch (e: IllegalArgumentException) {
-        if (fallback == null) throw e
-        Log.w("AMVideo", "$name rejected preview format hints, retrying plain format", e)
-        reset()
-        configure(fallback(), surface, null, flags)
-    } catch (e: IllegalStateException) {
-        if (fallback == null) throw e
-        Log.w("AMVideo", "$name rejected preview format state, retrying plain format", e)
-        reset()
-        configure(fallback(), surface, null, flags)
+        format.setInteger(MediaFormat.KEY_PRIORITY, 1)
+        configure(format, surface, null, flags)
     }
 }
 
@@ -56,11 +44,11 @@ internal fun decoderNames(format: MediaFormat, anySize: Boolean = false): List<S
     return (listOfNotNull(list.findDecoderForFormat(format)) + others).distinct()
 }
 
-internal fun openDecoder(format: MediaFormat, surface: android.view.Surface?, baseFormat: MediaFormat? = null, fallback: (() -> MediaFormat)? = null): MediaCodec {
+internal fun openDecoder(format: MediaFormat, surface: android.view.Surface?): MediaCodec {
     val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
     val width = format.intOr(MediaFormat.KEY_WIDTH, 0)
     val height = format.intOr(MediaFormat.KEY_HEIGHT, 0)
-    val names = decoderNames(baseFormat ?: format).ifEmpty { decoderNames(baseFormat ?: format, anySize = true) }
+    val names = decoderNames(format).ifEmpty { decoderNames(format, anySize = true) }
     var last: Exception? = null
     for (attempt in 0..DECODER_WAITS) {
         if (attempt > 0) Thread.sleep(DECODER_WAIT_MS)
@@ -73,7 +61,7 @@ internal fun openDecoder(format: MediaFormat, surface: android.view.Surface?, ba
                 continue
             }
             try {
-                codec.configureFitting(format, surface, fallback = fallback)
+                codec.configureFitting(format, surface)
                 codec.start()
                 return codec
             } catch (e: Exception) {
@@ -147,23 +135,7 @@ internal class VideoDecoder(private val context: Context, private val uri: Strin
             format.setInteger(MediaFormat.KEY_ROTATION, 0)
             hdr = format.requestSdr()
             soft = ffamp?.softFrames(context, uri)
-            if (soft == null) {
-                val previewFormat = extractor.getTrackFormat(track).apply {
-                    setInteger(MediaFormat.KEY_ROTATION, 0)
-                    requestSdr()
-                    val rate = (numberOf(MediaFormat.KEY_FRAME_RATE)?.toFloat()?.takeIf { it.isFinite() && it > 0f } ?: 30f).coerceIn(30f, 60f).toInt()
-                    setInteger(MediaFormat.KEY_PRIORITY, 0)
-                    setInteger(MediaFormat.KEY_OPERATING_RATE, rate)
-                }
-                codec = systemOrFfamp({
-                    openDecoder(previewFormat, frames!!.surface, baseFormat = format) {
-                        extractor.getTrackFormat(track).apply {
-                            setInteger(MediaFormat.KEY_ROTATION, 0)
-                            requestSdr()
-                        }
-                    }
-                }, ::rescued) { null }
-            }
+            if (soft == null) codec = systemOrFfamp({ openDecoder(format, frames!!.surface) }, ::rescued) { null }
         } catch (e: Exception) { close(); throw e }
     }
 

@@ -328,13 +328,64 @@ Known non-CI note:
 - pc/src/test/kotlin/app/absentmotion/pc/DeskChangelogTest.kt (desktop-only tests, not run by CI verify check.sh --quick) still expects removed update/report/What's New UI controls.
 
 ------------------------------------------------------------------------
-16. DOCUMENTATION UPDATED
+16. BUILD V5 UPDATES (REMOVE IMPROVEMENTS/CHANGELOG UI & REVERT V4 REGRESSIONS)
 ------------------------------------------------------------------------
-- README.md : Updated "Alight_Motion_Stable Fork Changelog & Roadmap" with Build v3, Build v4, and audit fixes.
+File: shared/kotlin/app/absentmotion/ui/home/HomeScreen.kt
+- Removed the AnimatedVisibility block rendering ChangelogButton(settings) from the top bar (the document icon opening "What's new in 5.7.1 / Improvements").
+- Marked unused settings parameter in private fun TopBar() with @Suppress("UNUSED_PARAMETER").
+
+File: shared/kotlin/app/absentmotion/ui/home/DeskHome.kt
+- Removed notes/changelog state, ChangelogIcon button, and CurrentWhatsNew call from DeskHeader (marked settings @Suppress("UNUSED_PARAMETER") and removed unused notes width offset).
+
+File: shared/kotlin/app/absentmotion/ui/home/WhatsNew.kt
+- Disabled CurrentWhatsNew() (immediately invokes onClose() via LaunchedEffect) and ChangelogButton() (early return) so no caller (including SettingsDrawer) can open the Improvements/What's New dialog. Kept WhatsNew/WhatsNewNotes for WhatsNewTest.kt.
+
+File: shared/kotlin/app/absentmotion/media/VideoDecoder.kt
+- Reverted Build v4 previewFormat KEY_PRIORITY = 0 / KEY_OPERATING_RATE / baseFormat / fallback changes back to upstream configureFitting(format, surface) and openDecoder(format, surface) after user reported v4 lagged worse than original on SD675/SD680.
+
+File: android/src/main/kotlin/app/absentmotion/media/VideoLibrary.kt
+- Reverted reconcile(request, pool = true) back to pool = request.playing to stop holding up to 4 live spare decoders while scrubbing on 4 GB RAM.
+- Fixed activeOnly bug from v4/v5: NestedScenes.kt LayerTrack.timeAt(rootMs, false) never returns null, so activeOnly = false made both the v4 leadMs rate ?: 0.0 guard and v5 futureWarm check dead code. Switched all three calls (trail(), ready() futureWarm, show()) to activeOnly = true. In ready(), futureWarm evaluates against latest.timeMs (when same scene & playing) so if the playhead crosses onto the clip during decode, engine.videoFrameReady() still fires immediately instead of risking a missed wakeup.
+
+File: shared/kotlin/app/absentmotion/library/AppSettings.kt
+- In previewCopies setter, update useProxiesState = value when VideoProxies.USE has not been explicitly saved (fixes in-memory desync when toggling "Make proxies of large videos").
+
+File: shared/cpp/gl_yuv.h & shared/cpp/gl_yuv.cpp
+- Cached GL uniform location fFrame = glGetUniformLocation(fProgram, "frame") once in GlYuv::setUp() and replaced per-frame glGetUniformLocation call with if (fFrame >= 0) glUniform1i(fFrame, 0).
+
+------------------------------------------------------------------------
+17. BUILD V6 UPDATES (OPENGL, EFFECT CACHE & CUT-LATENCY FIXES)
+------------------------------------------------------------------------
+File: shared/cpp/gl_yuv.cpp
+- Added glGetError() guard around glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width, height) to abort cleanly on GPU OOM (deletes target texture, destroys EGLImage, resets kTextureBinding | kVertex state, returns nullptr).
+- Replaced full context->resetContext() (kALL_GrBackendState) with explicit kDirtyGlState bitmask: kRenderTarget | kTextureBinding | kView | kBlend | kVertex | kStencil | kProgram | kMisc (excludes untouched kMSAAEnable, kPixelStore, kFixedFunction).
+
+File: shared/cpp/effects.h & shared/cpp/effects.cpp
+- Added EffectRuntime::forgetHeldLayer(int64_t layerId) to erase only fHeld entries matching std::get<0>(it->first) == layerId.
+
+File: shared/cpp/engine.cpp
+- In copyFrame(), changed Ganesh SkSurfaces::RenderTarget budget from skgpu::Budgeted::kNo to skgpu::Budgeted::kYes so cropped/scaled video frames reuse Skia's scratch texture pool.
+- In setPicture(), call fEffects.forgetHeldLayer(layerId) when layerId != 0 instead of clearing all layers in fHeld (kept full forgetHeld() for layerId == 0).
+
+File: android/src/main/kotlin/app/absentmotion/media/VideoLibrary.kt
+- Changed reconcile(request) to return List<Session> closing instead of calling session.close() sequentially inside VideoLibrary.lock.
+- In the preview request loop, launch each closing session separately with withContext(NonCancellable) { session.close(pool = request.playing) } so a cancelled scope during shutdown can never leak a pooled MediaCodec/ImageReader/HandlerThread (and one slow outgoing decoder never delays another).
+- Added !closed && !holds.held to Session.close() reusable check and holds.held to parkSpareDecoder() so closing preview sessions cannot park spare decoders during export/shutdown.
+- In Session.close(), guarded installed.remove(id, it) and engine.setPicture(uri, null, id) against wiping a reopened replacement session with the same (id, uri).
+
+File: shared/kotlin/app/absentmotion/media/PreviewVideoStamp.kt
+- Changed videoSamples(warm = true) lookahead limit to 2 distinct upcoming clips during forward playback (playing && step > 0) instead of stopping at firstOrNull { it.isNotEmpty() }. Kept limit = 1 when paused/backward so VideoSamplesTest assertions remain unchanged.
+
+Note: _PATCH_FOR_GITHUB_V6.zip is cumulative (contains all Build v5 + Build v6 files for applying directly on top of Build v4 commit e4bf4f7ac).
+
+------------------------------------------------------------------------
+18. DOCUMENTATION UPDATED
+------------------------------------------------------------------------
+- README.md : Updated "Alight_Motion_Stable Fork Changelog & Roadmap" with Build v6 updates.
 - readme2.txt : Updated this detailed line-by-line change log file.
 
 ------------------------------------------------------------------------
-17. NEXT PLANNED STEPS
+19. NEXT PLANNED STEPS
 ------------------------------------------------------------------------
 - Upload/push this repository to GitHub as Alight_Motion_Stable (remember to check/fork FFamp submodule!).
 - Run GitHub Actions workflow: build (compat-apk + verify).

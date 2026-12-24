@@ -252,15 +252,12 @@ internal fun DeskHome(
 @Composable
 private fun DeskHeader(
     section: DeskSection, onSection: (DeskSection) -> Unit, search: String, onSearch: (String) -> Unit, templates: Boolean,
-    onNew: () -> Unit, onImport: () -> Unit, onSettings: () -> Unit, settings: AppSettings, onImportLink: () -> Unit,
+    onNew: () -> Unit, onImport: () -> Unit, onSettings: () -> Unit, @Suppress("UNUSED_PARAMETER") settings: AppSettings, onImportLink: () -> Unit,
 ) = SizedBox(Modifier.fillMaxWidth()) { maxWidth, _ ->
-    val context = LocalContext.current
-    val notes = remember { WhatsNewNotes.currentName(context) != null }
-    var changelog by remember { mutableStateOf(false) }
     val compact = maxWidth < 1240.dp
     val iconNew = maxWidth < 1100.dp
     val tight = maxWidth < 1000.dp
-    val fixed = (if (tight) 680.dp else 662.dp + (if (compact) 72.dp else 216.dp) + (if (iconNew) 36.dp else 150.dp) + 32.dp) + (if (notes) 44.dp else 0.dp) + 30.dp
+    val fixed = (if (tight) 680.dp else 662.dp + (if (compact) 72.dp else 216.dp) + (if (iconNew) 36.dp else 150.dp) + 32.dp) + 30.dp
     val searchWidth = (maxWidth - fixed).coerceIn(if (tight) 110.dp else 140.dp, 300.dp)
     Box(Modifier.fillMaxWidth(), Alignment.TopCenter) {
         Row(Modifier.widthIn(max = ContentMax).fillMaxWidth().height(68.dp).padding(horizontal = if (tight) 16.dp else GridPad), Arrangement.spacedBy(if (tight) 6.dp else 8.dp), Alignment.CenterVertically) {
@@ -271,11 +268,6 @@ private fun DeskHeader(
             DeskTab(stringResource(R.string.home_tab_templates), section == DeskSection.Templates, tight) { onSection(DeskSection.Templates) }
             DeskTab(stringResource(R.string.home_tab_tools), section == DeskSection.Tools, tight) { onSection(DeskSection.Tools) }
             Spacer(Modifier.weight(1f))
-            if (notes) Hint(stringResource(R.string.update_changelog)) {
-                Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).deskPress(10.dp).clickable(role = Role.Button) { changelog = true }, Alignment.Center) {
-                    ChangelogIcon(WhatsNewNotes.unseen(context, settings))
-                }
-            }
             SearchField(
                 search, onSearch, Modifier.width(searchWidth).height(36.dp),
                 hint = stringResource(if (searchWidth < 210.dp) R.string.home_search else if (templates) R.string.home_search_templates_hint else R.string.home_search_hint),
@@ -296,7 +288,6 @@ private fun DeskHeader(
             }
         }
     }
-    if (changelog) CurrentWhatsNew(settings) { changelog = false }
 }
 
 @Composable

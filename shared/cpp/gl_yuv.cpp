@@ -122,6 +122,7 @@ bool GlYuv::setUp() {
         fProgram = 0;
         return false;
     }
+    fFrame = glGetUniformLocation(fProgram, "frame");
     fMatrix = glGetUniformLocation(fProgram, "m");
     fOffset = glGetUniformLocation(fProgram, "o");
     glGenTextures(1, &fExternal);
@@ -158,7 +159,15 @@ sk_sp<SkImage> GlYuv::convert(GrDirectContext* context, AHardwareBuffer* buffer,
     GLuint target = 0;
     glGenTextures(1, &target);
     glBindTexture(GL_TEXTURE_2D, target);
+    while (glGetError() != GL_NO_ERROR) {}
     glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, width, height);
+    if (glGetError() != GL_NO_ERROR) {
+        LOGE("YUV frame texture allocation failed (%dx%d)", width, height);
+        glDeleteTextures(1, &target);
+        fDestroyImage(display, image);
+        context->resetContext(kTextureBinding_GrGLBackendState | kVertex_GrGLBackendState);
+        return nullptr;
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, fFramebuffer);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target, 0);
     bool drawn = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
@@ -192,7 +201,7 @@ sk_sp<SkImage> GlYuv::convert(GrDirectContext* context, AHardwareBuffer* buffer,
         fTargetTexture(GL_TEXTURE_EXTERNAL_OES, gFrameDebug.poison & 16 ? EGL_NO_IMAGE_KHR : (GLeglImageOES)image);
         drawn = glGetError() == GL_NO_ERROR;
         if (!drawn) LOGE("YUV frame image refused");
-        glUniform1i(glGetUniformLocation(fProgram, "frame"), 0);
+        if (fFrame >= 0) glUniform1i(fFrame, 0);
         if (!fDriver) {
             glUniformMatrix3fv(fMatrix, 1, GL_FALSE, matrix);
             glUniform3f(fOffset, limited ? 16.f / 255 : 0.f, 128.f / 255, 128.f / 255);
@@ -214,7 +223,16 @@ sk_sp<SkImage> GlYuv::convert(GrDirectContext* context, AHardwareBuffer* buffer,
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     fDestroyImage(display, image);
-    context->resetContext();
+    constexpr uint32_t kDirtyGlState =
+        kRenderTarget_GrGLBackendState |
+        kTextureBinding_GrGLBackendState |
+        kView_GrGLBackendState |
+        kBlend_GrGLBackendState |
+        kVertex_GrGLBackendState |
+        kStencil_GrGLBackendState |
+        kProgram_GrGLBackendState |
+        kMisc_GrGLBackendState;
+    context->resetContext(kDirtyGlState);
     if (!drawn) {
         glDeleteTextures(1, &target);
         return nullptr;

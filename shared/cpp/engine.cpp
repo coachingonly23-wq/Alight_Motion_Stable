@@ -1085,7 +1085,7 @@ sk_sp<SkImage> EngineImpl::copyFrame(AHardwareBuffer* buffer, bool opaque, int c
     const auto info = SkImageInfo::Make(std::max(1, (int)std::lround(bounds.width() * fit)), std::max(1, (int)std::lround(bounds.height() * fit)),
             kRGBA_8888_SkColorType, opaque ? kOpaque_SkAlphaType : kPremul_SkAlphaType, SkColorSpace::MakeSRGB());
     auto surface = fGraphite ? SkSurfaces::RenderTarget(fRecorder.get(), info)
-                            : SkSurfaces::RenderTarget(fGanesh.get(), skgpu::Budgeted::kNo, info);
+                            : SkSurfaces::RenderTarget(fGanesh.get(), skgpu::Budgeted::kYes, info);
     if (!surface) return nullptr;
     SkPaint paint;
     if (rawYuv) {
@@ -1149,7 +1149,10 @@ bool EngineImpl::setPicture(const std::string& uri, int64_t layerId, AHardwareBu
     fVideoFrames.erase(key);
     fMasks.erase(key);
     if (!image) { fPictures.erase(key); return false; }
-    if (!fPictures.count(key)) fEffects.forgetHeld();
+    if (!fPictures.count(key)) {
+        if (layerId != 0) fEffects.forgetHeldLayer(layerId);
+        else fEffects.forgetHeld();
+    }
     fPictures[key] = std::move(image);
     if (mask) fMasks[key] = std::move(mask);
     return true;

@@ -380,6 +380,7 @@ class AppSettings(private val context: Context) {
         get() = previewCopiesState
         set(value) {
             previewCopiesState = value
+            if (!prefs.contains(app.absentmotion.media.VideoProxies.USE)) useProxiesState = value
             prefs.edit().putBoolean(app.absentmotion.media.VideoProxies.SETTING, value).apply()
             app.absentmotion.media.VideoProxies.settingChanged()
         }

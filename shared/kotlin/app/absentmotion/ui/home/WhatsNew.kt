@@ -439,26 +439,13 @@ object WhatsNewNotes {
 }
 
 @Composable
-fun CurrentWhatsNew(settings: AppSettings, onClose: () -> Unit) {
-    val context = LocalContext.current
-    val notes = remember { WhatsNewNotes.current(context) }
-    LaunchedEffect(notes) { if (notes == null) onClose() }
-    if (notes != null) WhatsNewDialog(notes) {
-        WhatsNewNotes.seen(context, settings)
-        onClose()
-    }
+fun CurrentWhatsNew(@Suppress("UNUSED_PARAMETER") settings: AppSettings, onClose: () -> Unit) {
+    LaunchedEffect(Unit) { onClose() }
 }
 
 @Composable
-internal fun ChangelogButton(settings: AppSettings, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    if (remember { WhatsNewNotes.currentName(context) } == null) return
-    var open by remember { mutableStateOf(false) }
-    Box(modifier.size(50.dp).clickable(role = Role.Button) { open = true }, Alignment.Center) {
-        ChangelogIcon(WhatsNewNotes.unseen(context, settings))
-        HoldName(stringResource(R.string.update_changelog))
-    }
-    if (open) CurrentWhatsNew(settings) { open = false }
+internal fun ChangelogButton(@Suppress("UNUSED_PARAMETER") settings: AppSettings, @Suppress("UNUSED_PARAMETER") modifier: Modifier = Modifier) {
+    return
 }
 
 @Composable

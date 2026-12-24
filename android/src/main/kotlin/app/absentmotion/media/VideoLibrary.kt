@@ -140,8 +140,9 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
                         request.scene.videoUris().forEach { VideoProxies.request(context, it) }
                     }
                 }
-                reconcile(request)
+                val closing = reconcile(request)
                 for (layer in visible(request)) sessions[layer.layer.id]?.request(request, layer)
+                for (session in closing) scope.launch { withContext(NonCancellable) { session.close(pool = request.playing) } }
             }
         }
     }
@@ -163,7 +164,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
 
     private fun parkSpareDecoder(source: String?, version: String?, generation: Int, decoder: VideoDecoder?) {
         if (decoder == null) return
-        if (source == null || closed || generation != engine.generation) {
+        if (source == null || closed || holds.held || generation != engine.generation) {
             runCatching { decoder.close() }
             return
         }
@@ -189,15 +190,17 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
         toClose.forEach { runCatching { it.decoder.close() } }
     }
 
-    private suspend fun reconcile(request: Request, pool: Boolean = true) {
+    private fun reconcile(request: Request): List<Session> {
         val wanted = visible(request).associateBy { it.layer.id }
+        val closing = mutableListOf<Session>()
         for ((id, session) in sessions.toMap()) {
             if (wanted[id]?.layer?.mediaFill?.uri != session.uri) {
                 sessions.remove(id)
-                session.close(pool = pool)
+                closing += session
             }
         }
         for ((id, layer) in wanted) sessions.getOrPut(id) { Session(id, layer.layer.mediaFill!!.uri) }
+        return closing
     }
 
     suspend fun <T> withExact(
@@ -206,7 +209,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
         paused = true
         try {
             val request = Request(scene, timeMs, false, smoothing, fps)
-            reconcile(request, pool = true)
+            reconcile(request).forEach { it.close(pool = true) }
             val wanted = visible(request)
             wanted.forEach { installed.remove(it.layer.id) }
             if (wanted.isNotEmpty()) withContext(Dispatchers.IO) {
@@ -437,7 +440,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
                 return
             }
             trailing = true
-            val ahead = if (request.playing) (leadMs * (sample.track.timeAt(request.timeMs.toDouble(), false)?.rate ?: 0.0)).toInt() else 0
+            val ahead = if (request.playing) (leadMs * (sample.track.timeAt(request.timeMs.toDouble(), true)?.rate ?: 0.0)).toInt() else 0
             fun stamp(ms: Int) = source.wantedPts(layer.videoTimeUs(ms, sample.scene))
             val shown = publishedPts ?: stamp(sample.timeMs.toInt())
             val missing = engine.videoTrail(uri, id, shown, LongArray(times.size) { stamp(times[it] + ahead) }, layer.feedbackStep(sample.timeMs, sample.scene), exact)
@@ -478,7 +481,9 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
             fun ready() {
                 if (exact) return
                 installed[id] = PreviewVideoStamp(request.scene, request.timeMs, request.playing, uri)
-                if (!obsolete()) engine.videoFrameReady()
+                val activeMs = latest?.takeIf { it.scene == request.scene && it.playing }?.timeMs ?: request.timeMs
+                val futureWarm = request.playing && sample.track.timeAt(activeMs.toDouble(), true) == null
+                if (!futureWarm && !obsolete()) engine.videoFrameReady()
             }
             val plan = layer.moshPlan(sample.timeMs, sample.scene)
             if (full && plan != null) return null
@@ -488,7 +493,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
                 return source
             }
             if (exact && request.smoothing.active && mixed(source, request, sample)) return source
-            val ahead = if (request.playing) leadMs * (sample.track.timeAt(request.timeMs.toDouble(), false)?.rate ?: 0.0) else 0.0
+            val ahead = if (request.playing) leadMs * (sample.track.timeAt(request.timeMs.toDouble(), true)?.rate ?: 0.0) else 0.0
             val time = layer.videoTimeUs(minOf(sample.timeMs + ahead, maxOf(sample.timeMs, layer.endTime - 1.0)).toInt(), sample.scene)
             val pts = source.wantedPts(time)
             if (publishedPts == pts && (publishedSharp || !full)) {
@@ -671,10 +676,11 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
         }
 
         suspend fun close(pool: Boolean = false) {
-            val reusable = pool && !failed && generation == engine.generation
+            val reusable = pool && !closed && !holds.held && !failed && generation == engine.generation
             keepDecoder = reusable
             stopped = true
-            installed.remove(id)
+            val stillSame = sessions[id]?.uri == uri
+            if (!stillSame) installed[id]?.let { if (it.uri == uri) installed.remove(id, it) }
             sharpJob?.cancel()
             sharpRest?.cancel()
             queue.close()
@@ -692,7 +698,7 @@ class VideoLibrary(context: Context, private val engine: EngineThread) {
                 }
             }
             if (parked != null) parkSpareDecoder(parked.first, version, generation, parked.second)
-            engine.setPicture(uri, null, id)
+            if (sessions[id]?.uri != uri) engine.setPicture(uri, null, id)
             aiSmooth?.let(::giveSmooth)
             aiSmooth = null
             aiReader?.second?.close()

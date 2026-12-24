@@ -32,6 +32,7 @@ private:
     GLuint fExternal = 0;
     GLuint fFramebuffer = 0;
     GLuint fPoison = 0;
+    GLint fFrame = -1;
     GLint fMatrix = -1;
     GLint fOffset = -1;
     PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC fClientBuffer = nullptr;
