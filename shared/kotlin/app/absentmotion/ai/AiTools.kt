@@ -120,6 +120,8 @@ class AiTools(private val context: Context, private val state: EditorState, priv
     var removeQuality by mutableStateOf(RemoveQuality.Strong)
     internal var removal by mutableStateOf(RemoveSelection())
     internal var subject by mutableStateOf<List<Tap>>(emptyList())
+    internal var excludeSubject by mutableStateOf<List<Tap>>(emptyList())
+    internal var rotoBrushMode by mutableStateOf(true)
     internal var edge by mutableStateOf(MatteEdge())
     private var job: Job? = null
     private val unlock = Unlock()
@@ -162,7 +164,11 @@ class AiTools(private val context: Context, private val state: EditorState, priv
             return
         }
         if (action == AiAction.Video && !confirmed) {
-            if (retry != action) subject = emptyList()
+            if (retry != action) {
+                subject = emptyList()
+                excludeSubject = emptyList()
+                rotoBrushMode = true
+            }
             dismiss()
             videoSetup = layer
             return
@@ -275,7 +281,8 @@ class AiTools(private val context: Context, private val state: EditorState, priv
                 } else if (action == AiAction.Video) {
                     val media = checkNotNull(state.scene.media(layer.mediaFill!!.uri)) { AppText.get(R.string.ai_video_missing) }
                     val keep = subject
-                    val matte = withContext(Dispatchers.IO) { VideoBackground.run(context, layer, media, videoSide, keep, report).also { result = it.media } }
+                    val exclude = excludeSubject
+                    val matte = withContext(Dispatchers.IO) { VideoBackground.run(context, layer, media, videoSide, keep, report, exclude).also { result = it.media } }
                     ensureActive()
                     check(state.scene.layer(layer.id) == layer) { AppText.get(R.string.ai_layer_changed) }
                     val groupId = Layer.newId()

@@ -237,6 +237,26 @@ This fork targets **Android 8–12+ (`compat` build only)** compiled on **GitHub
 - **`shared/kotlin/app/absentmotion/ui/editor/LayerTools.kt`:**
   - Added `is3dLayer` detection (`model`, `light`, `camera` when `depthOrder` is enabled, `threeD == "true"`, or `layer.hasTilt()`).
   - Automatically shows **3D Transform** (`X/Y/Z` position + `ROT X/Y/Z` + 3D `AxesTab`) on 3D layers and keeps **2D Transform** on 2D layers (manual override toggles remain available on 2D layers and show checked/locked on 3D layers).
+
+### Build v13 Updates (3D Light Preview Gizmo + Roto Brush UI + Panel Additions + `app.absentmotion.v13`)
+- **`android/build.gradle.kts`, `tools/apk_check.py`, `shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt`:**
+  - Renamed side-by-side `amTest` package ID from `app.absentmotion.v12` to **`app.absentmotion.v13`** (`versionNameSuffix = "-v13"`, label **`AbsentMotion v13`**).
+  - Kept `app.absentmotion.v12` in `tools/apk_check.py` allowed package list.
+- **`shared/kotlin/app/absentmotion/library/AppSettings.kt`:**
+  - Added `showLightGizmos` (default `true`), `showZOn2d` (default `false`), and `showPositionPresets` (default `true`).
+- **`shared/kotlin/app/absentmotion/ui/editor/Preview.kt` & `shared/kotlin/app/absentmotion/ui/editor/panels/LightPanel.kt`:**
+  - Added preview-only `LightOverlay` in `Preview.kt` so active `light` layers (`ambient`, `point`, `directional`) render visible color-tinted gizmos/icons/direction arrows in 2D/3D preview (zero export/render overhead).
+  - Added **Show in preview** switch, **Center light** quick button, and explicit 3D shading hint inside `LightPanel` (lights shade 3D models & 3D piece effects, not flat 2D layers).
+- **`shared/kotlin/app/absentmotion/ai/MatteRefine.kt`, `VideoBackground.kt`, `AiTools.kt`, `ui/editor/effects/AiBrowser.kt`:**
+  - Upgraded `pickedParts()` and `PartFollower` with backward-compatible `exclude: List<Tap>` and `MAX_ROTO_TAPS = 24`.
+  - Added interactive **Roto Brush** (`All` / `+ Keep` / `- Remove` / `Clear` drag-to-brush picker) inside `AiVideoDialog`, reusing existing `VideoBackground`, `PartFollower`, and `MatteSmoother`.
+- **`shared/kotlin/app/absentmotion/ui/editor/LayerTools.kt`, `panels/MoveTransformPanel.kt`, `shared/res/values/strings.xml`:**
+  - Kept existing panel structure; added **Roto Brush** (video layers) and **Motion Blur** tiles to the `LayerTools` `more` page and wired `AiVideoDialog`.
+  - Added `Show Z on 2D layers` and `Position grid` toggles inside `TransformMenu` (`⋮`).
+  - Hid `Z` on flat 2D layers by default (kept visible on 3D layers, layers with non-zero `Z`/keyframes, or when toggled ON); added collapsible `3×3` **Position Quick-Select grid** and 1-tap **Pivot** shortcut inside Move tab.
+  - Added 10 new English string keys in `shared/res/values/strings.xml`.
+- **`shared/cpp/styles.cpp` & `shared/kotlin/app/absentmotion/editor/StructureActions.kt`:**
+  - Enabled **Motion Blur** on `nullobj` layers: allowed `absent.motionblur` through `Shared()` in `InheritEffects()` (child's own motion blur still takes priority) and auto-set `applyToChildren="true"` when toggling Motion Blur on a `nullobj`.
 - **Cumulative:** `_PATCH_FOR_GITHUB_V12.zip` includes all Build v5–v12 changes (`31` files).
 
 ### Planned Next (One Step at a Time)

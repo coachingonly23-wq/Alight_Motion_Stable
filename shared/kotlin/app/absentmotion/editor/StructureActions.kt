@@ -266,7 +266,7 @@ fun EditorState.toggleIgnoreCamera() {
 
 val Layer.hasMotionBlur: Boolean get() = effects.any { it["id"] == "absent.motionblur" && it["hidden"] != "true" }
 
-val EditorState.canMotionBlur: Boolean get() = selectedId?.let { id -> scene.layers.any { it.id == id && it.kind !in setOf("audio", "light", "nullobj") } } == true
+val EditorState.canMotionBlur: Boolean get() = selectedId?.let { id -> scene.layers.any { it.id == id && it.kind !in setOf("audio", "light") } } == true
 
 fun EditorState.toggleMotionBlur() {
     editSelected { cur ->
@@ -276,11 +276,19 @@ fun EditorState.toggleMotionBlur() {
             else cur.withEffect(visible) { it.with("hidden", "true") }
         } else {
             val hidden = cur.effects.indexOfFirst { it["id"] == "absent.motionblur" }
-            if (hidden >= 0) cur.withEffect(hidden) { it.with("hidden", null) }
+            if (hidden >= 0) cur.withEffect(hidden) {
+                val shown = it.with("hidden", null)
+                if (cur.kind == "nullobj") shown.with("applyToChildren", "true") else shown
+            }
             else {
+                val attrs = if (cur.kind == "nullobj") {
+                    mapOf("id" to "absent.motionblur", "gen" to "layerblur", "applyToChildren" to "true")
+                } else {
+                    mapOf("id" to "absent.motionblur", "gen" to "layerblur")
+                }
                 val blur = XmlNode(
                     "effect",
-                    mapOf("id" to "absent.motionblur", "gen" to "layerblur"),
+                    attrs,
                     listOf(XmlNode("property", mapOf("name" to "tune", "type" to "float", "value" to "1"))),
                 )
                 cur.copy(node = cur.node.copy(children = cur.node.children + blur))

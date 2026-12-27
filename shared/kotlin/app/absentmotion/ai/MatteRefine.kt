@@ -18,6 +18,7 @@ private const val SOFT_STEP = 0.4f
 private const val SPREAD_ZERO = BAND / 2 + 1
 private const val PICK_PIXELS = 2_000_000
 internal const val MAX_TAPS = 8
+internal const val MAX_ROTO_TAPS = 24
 
 internal typealias Tap = Pair<Float, Float>
 
@@ -65,10 +66,13 @@ internal fun matteParts(alpha: ByteArray, width: Int, height: Int, labels: IntAr
     return count
 }
 
-internal fun pickedParts(labels: IntArray, count: Int, width: Int, height: Int, taps: List<Tap>): BooleanArray {
+internal fun pickedParts(labels: IntArray, count: Int, width: Int, height: Int, taps: List<Tap>, exclude: List<Tap> = emptyList()): BooleanArray {
     val chosen = BooleanArray(count + 1)
+    if (taps.isEmpty() && exclude.isNotEmpty()) {
+        for (i in 1..count) chosen[i] = true
+    }
     val reach = max(4, (min(width, height) * 0.06f).roundToInt())
-    for ((u, v) in taps) {
+    fun findAt(u: Float, v: Float): Int {
         val x = (u * width).toInt().coerceIn(0, width - 1)
         val y = (v * height).toInt().coerceIn(0, height - 1)
         var best = labels[y * width + x]
@@ -81,7 +85,15 @@ internal fun pickedParts(labels: IntArray, count: Int, width: Int, height: Int, 
                 best = label
             }
         }
+        return best
+    }
+    for ((u, v) in taps) {
+        val best = findAt(u, v)
         if (best != 0) chosen[best] = true
+    }
+    for ((u, v) in exclude) {
+        val best = findAt(u, v)
+        if (best != 0) chosen[best] = false
     }
     return chosen
 }
@@ -99,7 +111,7 @@ internal fun followedParts(labels: IntArray, count: Int, before: BooleanArray): 
     return BooleanArray(count + 1) { it != 0 && shared[it] > 0 && (it == most || shared[it] * 5 >= size[it]) }
 }
 
-internal class PartFollower(private val taps: List<Tap>) {
+internal class PartFollower(private val taps: List<Tap>, private val exclude: List<Tap> = emptyList()) {
     private var labels = IntArray(0)
     private var queue = IntArray(0)
     private var kept: BooleanArray? = null
@@ -113,7 +125,7 @@ internal class PartFollower(private val taps: List<Tap>) {
         }
         val count = matteParts(alpha, width, height, labels, queue)
         val before = kept
-        val chosen = if (before == null) pickedParts(labels, count, width, height, taps) else followedParts(labels, count, before)
+        val chosen = if (before == null) pickedParts(labels, count, width, height, taps, exclude) else followedParts(labels, count, before)
         val out = ByteArray(n)
         var any = false
         for (p in 0 until n) if (chosen[labels[p]]) {

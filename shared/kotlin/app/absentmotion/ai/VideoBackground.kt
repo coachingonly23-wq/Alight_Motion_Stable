@@ -378,7 +378,7 @@ internal fun storedIndex(upright: Int, width: Int, height: Int, turn: Int): Int 
 }
 
 internal object VideoBackground {
-    suspend fun run(context: Context, layer: Layer, media: MediaDeclaration, side: Int, keep: List<Tap>, progress: AiProgress): VideoMatte {
+    suspend fun run(context: Context, layer: Layer, media: MediaDeclaration, side: Int, keep: List<Tap>, progress: AiProgress, exclude: List<Tap> = emptyList()): VideoMatte {
         if (app.absentmotion.platform.PlatformFeatures.desktopAi) return app.absentmotion.platform.desktopVideoMatte(context, layer, media, side, keep, progress)
         val fill = checkNotNull(layer.mediaFill?.takeIf { it.video }) { AppText.get(R.string.ai_select_video_layer) }
         check(media.width > 0 && media.height > 0) { AppText.get(R.string.ai_video_no_size) }
@@ -404,7 +404,7 @@ internal object VideoBackground {
                         encoded = w to h
                         if (stamps.first() > 0) encoder.write(0L, ByteArray(w * h))
                         val smoother = MatteSmoother()
-                        val follower = if (keep.isEmpty()) null else PartFollower(keep)
+                        val follower = if (keep.isEmpty() && exclude.isEmpty()) null else PartFollower(keep, exclude)
                         val started = System.nanoTime()
                         var done = 0
                         for (batch in stamps.chunked(BATCH)) {

@@ -65,6 +65,8 @@ import app.absentmotion.editor.chain
 import app.absentmotion.editor.place
 import app.absentmotion.editor.LayerPoints
 import app.absentmotion.editor.setPivot
+import app.absentmotion.editor.withWorldLocation
+import app.absentmotion.model.PropRef
 import app.absentmotion.editor.PIVOT_LIMIT
 import app.absentmotion.editor.map
 import app.absentmotion.model.Pt
@@ -139,11 +141,12 @@ internal fun MoveTransformPanel(
     onFlip: (() -> Unit)? = null,
     moveTurn: Turn? = null,
     movePad: MovePadState = MovePadState(),
+    is3dLayer: Boolean = false,
     onMovePad: (MovePadState) -> Unit = {},
 ) {
     Box(modifier) {
         when (tab) {
-            0 -> PositionTab(state, layer, onFlip, moveTurn, movePad, onMovePad)
+            0 -> PositionTab(state, layer, onFlip, moveTurn, movePad, is3dLayer, onMovePad)
             1 -> when {
                 turn == null -> RotationTab(state, layer)
                 deskLayout || state.settings.rotateFree -> TurnTab(state, layer, turn)
@@ -158,9 +161,13 @@ internal fun MoveTransformPanel(
 }
 
 @Composable
-private fun PositionTab(state: EditorState, layer: Layer, onFlip: (() -> Unit)?, moveTurn: Turn? = null, movePad: MovePadState = MovePadState(), onMovePad: (MovePadState) -> Unit = {}) {
+private fun PositionTab(state: EditorState, layer: Layer, onFlip: (() -> Unit)?, moveTurn: Turn? = null, movePad: MovePadState = MovePadState(), is3dLayer: Boolean = false, onMovePad: (MovePadState) -> Unit = {}) {
     val at = layer.location
+    val hasDepth = abs(at[2]) > 1e-4f || layer.element(PropRef.Location)?.children?.any { it.name == "kf" } == true
+    val showZ = is3dLayer || state.settings.showZOn2d || hasDepth
     var depth by remember(layer.id) { mutableStateOf(false) }
+    var posGridOpen by remember(layer.id) { mutableStateOf(false) }
+    if (!showZ && depth) SideEffect { depth = false }
     val deep by rememberUpdatedState(depth)
     val canTilt = layer.kind != "camera" || state.scene.depthOrder
     val padNow by rememberUpdatedState(movePad)
@@ -293,19 +300,30 @@ private fun PositionTab(state: EditorState, layer: Layer, onFlip: (() -> Unit)?,
         }
         if (moveTurn == null) {
             Column(Modifier.align(Alignment.TopCenter).padding(top = 17.px)) {
-                Row {
-                    Row(Modifier.width(354.px).height(70.px).clip(PanelShape).background(Am.Field)) {
-                        ValueCell(formatFixed(at[0], 2), if (depth) Am.OnDark else Am.Accent, Modifier.weight(1f), "X", { depth = false }) { depth = false; openKeypad(0) }
-                        ValueCell(formatFixed(at[1], 2), if (depth) Am.OnDark else Am.Accent, Modifier.weight(1f), "Y", { depth = false }) { depth = false; openKeypad(1) }
+                if (showZ) {
+                    Row {
+                        Row(Modifier.width(354.px).height(70.px).clip(PanelShape).background(Am.Field)) {
+                            ValueCell(formatFixed(at[0], 2), if (depth) Am.OnDark else Am.Accent, Modifier.weight(1f), "X", { depth = false }) { depth = false; openKeypad(0) }
+                            ValueCell(formatFixed(at[1], 2), if (depth) Am.OnDark else Am.Accent, Modifier.weight(1f), "Y", { depth = false }) { depth = false; openKeypad(1) }
+                        }
+                        Spacer(Modifier.width(20.px))
+                        NumberBox(formatFixed(at[2], 2), if (depth) Am.Accent else Am.OnDark, Modifier.width(177.px).height(70.px), fontSize = 10.5f, onSelect = { depth = true }) { depth = true; openKeypad(2) }
                     }
-                    Spacer(Modifier.width(20.px))
-                    NumberBox(formatFixed(at[2], 2), if (depth) Am.Accent else Am.OnDark, Modifier.width(177.px).height(70.px), fontSize = 10.5f, onSelect = { depth = true }) { depth = true; openKeypad(2) }
-                }
-                Row(Modifier.height(23.px)) {
-                    Caption("X", Modifier.width(177.px).fillMaxHeight())
-                    Caption("Y", Modifier.width(177.px).fillMaxHeight())
-                    Spacer(Modifier.width(20.px))
-                    Caption("Z", Modifier.width(177.px).fillMaxHeight())
+                    Row(Modifier.height(23.px)) {
+                        Caption("X", Modifier.width(177.px).fillMaxHeight())
+                        Caption("Y", Modifier.width(177.px).fillMaxHeight())
+                        Spacer(Modifier.width(20.px))
+                        Caption("Z", Modifier.width(177.px).fillMaxHeight())
+                    }
+                } else {
+                    Row(Modifier.width(354.px).height(70.px).clip(PanelShape).background(Am.Field)) {
+                        ValueCell(formatFixed(at[0], 2), Am.Accent, Modifier.weight(1f), "X", { depth = false }) { depth = false; openKeypad(0) }
+                        ValueCell(formatFixed(at[1], 2), Am.Accent, Modifier.weight(1f), "Y", { depth = false }) { depth = false; openKeypad(1) }
+                    }
+                    Row(Modifier.height(23.px)) {
+                        Caption("X", Modifier.width(177.px).fillMaxHeight())
+                        Caption("Y", Modifier.width(177.px).fillMaxHeight())
+                    }
                 }
             }
         } else {
@@ -342,6 +360,56 @@ private fun PositionTab(state: EditorState, layer: Layer, onFlip: (() -> Unit)?,
                     Caption("ROT Y", Modifier.width(177.px).fillMaxHeight())
                     Spacer(Modifier.width(20.px))
                     Caption("ROT Z", Modifier.width(177.px).fillMaxHeight())
+                }
+            }
+        }
+        if (onFlip != null) {
+            Box(
+                Modifier.align(Alignment.BottomStart).padding(12.dp).size(34.dp).clip(PanelShape).background(Am.Field)
+                    .clickable(onClick = onFlip),
+                contentAlignment = Alignment.Center,
+            ) {
+                app.absentmotion.ui.editor.PanelIcon(PanelIcons.TabPivot, Am.OnDark, size = 18.dp, description = stringResource(R.string.a11y_tab_pivot))
+            }
+        }
+        if (state.settings.showPositionPresets) {
+            Column(Modifier.align(Alignment.BottomEnd).padding(12.dp), horizontalAlignment = Alignment.End) {
+                if (posGridOpen) {
+                    Column(Modifier.padding(bottom = 6.dp).clip(PanelShape).background(Am.Field).padding(4.dp)) {
+                        for (row in 0..2) {
+                            Row {
+                                for (col in 0..2) {
+                                    val tx = state.scene.width * col / 2f
+                                    val ty = state.scene.height * row / 2f
+                                    val here = abs(at[0] - tx) < 1f && abs(at[1] - ty) < 1f
+                                    Box(
+                                        Modifier.size(28.dp).padding(2.dp).clip(PanelShape)
+                                            .background(if (here) PanelDark else Am.PanelInset)
+                                            .clickable {
+                                                state.editSelected { l -> state.scene.withWorldLocation(l, state.sampleMs) { _, _ -> tx to ty } }
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Box(Modifier.size(6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (here) Am.Accent else Am.OnDark))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Box(
+                    Modifier.size(34.dp).clip(PanelShape).background(if (posGridOpen) PanelDark else Am.Field)
+                        .clickable { posGridOpen = !posGridOpen },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(Modifier.size(16.dp)) {
+                        val step = size.width / 3f
+                        val r = 1.6.dp.toPx()
+                        val tint = if (posGridOpen) Am.Accent else Am.OnDark
+                        for (row in 0..2) for (col in 0..2) {
+                            drawCircle(tint, r, Offset(step * col + step / 2f, step * row + step / 2f))
+                        }
+                    }
                 }
             }
         }

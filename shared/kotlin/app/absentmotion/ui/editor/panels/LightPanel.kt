@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.absentmotion.R
 import app.absentmotion.editor.EditorState
+import app.absentmotion.editor.cameraZoom
 import app.absentmotion.editor.FullColor
 import app.absentmotion.editor.KeyTarget
 import app.absentmotion.effects.EffectParam
@@ -69,5 +70,23 @@ internal fun LightPanel(state: EditorState, layer: Layer, modifier: Modifier = M
                 state.editSelected(if (gesture) "light-${param.id}" else null) { it.withProp(param.id, "float", text) }
             }
         }
+        Row(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.light_show_preview), Modifier.weight(1f), color = Am.OnDark, fontSize = 14.sp, maxLines = 1)
+            ThinSwitch(state.settings.showLightGizmos) { state.settings.showLightGizmos = it }
+        }
+        Box(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).height(34.dp).background(Am.Field)
+                .clickable {
+                    state.editSelected { it.withTransform("location", state.scene.width / 2f, state.scene.height / 2f, -state.scene.cameraZoom) }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(stringResource(R.string.light_center), color = Am.Accent, fontSize = 13.sp, maxLines = 1)
+        }
+        Text(
+            stringResource(R.string.light_3d_hint),
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            color = Am.Caption, fontSize = 11.5.sp, lineHeight = 15.sp,
+        )
     }
 }

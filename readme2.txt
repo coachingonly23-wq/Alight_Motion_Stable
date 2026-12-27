@@ -568,9 +568,24 @@ File: android/build.gradle.kts, tools/apk_check.py & shared/kotlin/app/absentmot
 Note: _PATCH_FOR_GITHUB_V12.zip is cumulative (all Build v5–v12 files, 31 entries; supersedes v11).
 
 ------------------------------------------------------------------------
-24. DOCUMENTATION UPDATED
+24. BUILD V13 UPDATES (3D LIGHT GIZMO + ROTO BRUSH + PANEL ADDITIONS)
 ------------------------------------------------------------------------
-- README.md : Updated "Alight_Motion_Stable Fork Changelog & Roadmap" with Build v12 updates.
+- Renamed amTest APK package ID to app.absentmotion.v13 (-v13, "AbsentMotion v13") in android/build.gradle.kts, tools/apk_check.py (retaining .v12), and SettingsPage.kt.
+- AppSettings.kt: added showLightGizmos (default true), showZOn2d (default false), showPositionPresets (default true).
+- Preview.kt: added preview-only LightOverlay rendering ambient/point/directional light gizmos via engine.layerMatrix(id, timeMs). Zero export/render impact.
+- LightPanel.kt: added Show in preview switch, Center light reset button, and 3D shading hint (lights only shade 3D models and 3D piece effects, not flat 2D layers). Imported cameraZoom.
+- MatteRefine.kt / VideoBackground.kt / AiTools.kt / AiBrowser.kt: added MAX_ROTO_TAPS = 24, backward-compatible exclude: List<Tap> in pickedParts/PartFollower/VideoBackground.run, and drag-to-brush RotoBrushPicker (All / + Keep / - Remove / Clear) in AiVideoDialog.
+- LayerTools.kt: added Roto Brush and Motion Blur tiles on more page, wired AiVideoDialog(ai, state.scene), added Show Z on 2D layers & Position grid rows to TransformMenu, passed is3dLayer to MoveTransformPanel.
+- MoveTransformPanel.kt: hides Z box on flat 2D layers when showZOn2d is false and Z==0 with no keyframes; added collapsible 3x3 Position Quick-Select grid (via withWorldLocation) and 1-tap Pivot shortcut button inside PositionTab.
+- shared/res/values/strings.xml: added 10 English keys for light gizmo, roto brush, and transform controls.
+- shared/cpp/styles.cpp (Shared line 2619) & StructureActions.kt (canMotionBlur/toggleMotionBlur): allowed absent.motionblur to inherit via applyToChildren="true" from parent/nullobj layers (child's own blur still takes precedence); enabled Motion Blur toggle on nullobj with auto applyToChildren="true".
+
+Note: _PATCH_FOR_GITHUB_V13.zip is cumulative (all Build v5-v13 files; supersedes v12).
+
+------------------------------------------------------------------------
+25. DOCUMENTATION UPDATED
+------------------------------------------------------------------------
+- README.md : Updated "Alight_Motion_Stable Fork Changelog & Roadmap" with Build v13 updates.
 - readme2.txt : Updated this detailed line-by-line change log file.
 
 ------------------------------------------------------------------------

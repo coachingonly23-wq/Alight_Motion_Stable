@@ -677,6 +677,7 @@ fun Preview(state: EditorState, modifier: Modifier = Modifier, reserveEnd: Dp = 
         CropOverlay(state, quad.takeUnless { state.playing }, scale, Offset(dx, dy))
         CropAutoView(state, quad.takeUnless { state.playing }, size, with(LocalDensity.current) { reserveEnd.toPx() }, touching)
         state.layerPoints?.let { points -> (world ?: FlatPlane.takeIf { points.scene })?.takeUnless { state.playing }?.let { LayerPointsOverlay(points, it, scale, Offset(dx, dy)) } }
+        if (state.drawing == null && !editingText) LightOverlay(state, scale, Offset(dx, dy))
         if (state.drawing == null && !editingText) ColliderOverlay(state, scale, Offset(dx, dy))
         if (editingText) Canvas(Modifier.fillMaxSize()) {
             val q = frame ?: return@Canvas
@@ -955,6 +956,84 @@ private fun ColliderOverlay(state: EditorState, scale: Float, offset: Offset) {
             path.close()
             drawPath(path, Color.Black.copy(alpha = 0.45f), style = Stroke(3.dp.toPx()))
             drawPath(path, line, style = Stroke(1.5.dp.toPx()))
+        }
+    }
+}
+
+@Composable
+private fun LightOverlay(state: EditorState, scale: Float, offset: Offset) {
+    if (!state.settings.showLightGizmos || state.playing) return
+    val time = state.sampleMs
+    val lights = state.scene.layers.filter { it.kind == "light" && it.activeAt(time) }
+    if (lights.isEmpty()) return
+    val ids = lights.map { it.id }
+    var matrices by remember(ids) { mutableStateOf<Map<Long, FloatArray>>(emptyMap()) }
+    LaunchedEffect(ids, state.scene.node, state.cameraMode) {
+        snapshotFlow { state.timeMs.takeUnless { state.playing } }.collectLatest { timeMs ->
+            if (timeMs == null) return@collectLatest
+            val next = LinkedHashMap<Long, FloatArray>(ids.size)
+            for (id in ids) {
+                state.engine.layerMatrix(id, timeMs)?.let { m ->
+                    next[id] = m.copyOfRange(0, 9)
+                }
+            }
+            matrices = next
+        }
+    }
+    val shown = matrices
+    if (shown.isEmpty()) return
+    Canvas(Modifier.fillMaxSize()) {
+        val selectedId = state.selectedId
+        val stroke = 1.6.dp.toPx()
+        for (light in lights) {
+            val world = shown[light.id] ?: continue
+            val projected = world.projected(Pt(0f, 0f)) ?: continue
+            val at = Offset(projected.x * scale + offset.x, projected.y * scale + offset.y)
+            if (!at.x.isFinite() || !at.y.isFinite()) continue
+            val selected = light.id == selectedId
+            val type = light.node["type"] ?: "directional"
+            val rawColor = app.absentmotion.model.parseColor(light.propText("color")) ?: 0xffffffff.toInt()
+            val tint = Color(rawColor).copy(alpha = if (selected) 1f else 0.78f)
+            val outline = if (selected) Am.Accent else Color.Black.copy(alpha = 0.65f)
+            val intensity = (light.propText("intensity")?.toFloatOrNull() ?: 1f).coerceIn(0f, 4f)
+            val core = (if (selected) 6f else 4.5f).dp.toPx()
+            val ring = (if (selected) 16f else 12f).dp.toPx()
+            drawCircle(Color.Black.copy(alpha = 0.45f), ring + stroke, at, style = Stroke(stroke * 1.8f))
+            when (type) {
+                "ambient" -> {
+                    drawCircle(tint, ring, at, style = Stroke(stroke))
+                    drawCircle(outline, ring * 0.58f, at, style = Stroke(stroke))
+                    for (i in 0 until 4) {
+                        val a = i * kotlin.math.PI / 2.0
+                        val c = kotlin.math.cos(a).toFloat()
+                        val s = kotlin.math.sin(a).toFloat()
+                        drawLine(tint, at + Offset(c, s) * (ring * 1.15f), at + Offset(c, s) * (ring * 1.5f), stroke, StrokeCap.Round)
+                    }
+                }
+                "point" -> {
+                    val falloff = (light.propText("falloff")?.toFloatOrNull() ?: 1f).coerceIn(0f, 100f)
+                    val radiusScale = (1f + intensity * 0.35f) / (1f + falloff * 0.01f)
+                    val dashed = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))
+                    drawCircle(tint.copy(alpha = 0.55f), (ring * 1.5f * radiusScale).coerceIn(ring, 56.dp.toPx()), at, style = Stroke(stroke, pathEffect = dashed))
+                    drawCircle(outline, ring * 0.72f, at, style = Stroke(stroke))
+                }
+                else -> {
+                    drawCircle(outline, ring, at, style = Stroke(stroke))
+                    for (i in 0 until 8) {
+                        val a = i * kotlin.math.PI / 4.0
+                        val c = kotlin.math.cos(a).toFloat()
+                        val s = kotlin.math.sin(a).toFloat()
+                        drawLine(tint, at + Offset(c, s) * (ring * 1.05f), at + Offset(c, s) * (ring * 1.38f), stroke, StrokeCap.Round)
+                    }
+                    val rad = light.rotation * (kotlin.math.PI / 180.0)
+                    val dir = Offset(kotlin.math.cos(rad).toFloat(), kotlin.math.sin(rad).toFloat())
+                    val tip = at + dir * (ring * 2.1f)
+                    drawLine(outline, at + dir * (ring * 0.5f), tip, stroke * 1.6f, StrokeCap.Round)
+                    drawLine(tint, at + dir * (ring * 0.5f), tip, stroke, StrokeCap.Round)
+                }
+            }
+            drawCircle(tint, core, at)
+            if (selected) drawCircle(Am.Accent, ring + 4.dp.toPx(), at, style = Stroke(1.5.dp.toPx()))
         }
     }
 }

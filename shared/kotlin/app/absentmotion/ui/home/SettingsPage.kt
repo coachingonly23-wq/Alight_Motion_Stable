@@ -261,6 +261,7 @@ private fun AppCard() {
                 val context = LocalContext.current
                 val pkg = context.applicationInfo.packageName
         val appTitle = when {
+            pkg.endsWith(".v13") -> "AbsentMotion v13"
             pkg.endsWith(".v12") -> "AbsentMotion v12"
             pkg.endsWith(".test") -> "AbsentMotion Test"
             else -> "AbsentMotion"

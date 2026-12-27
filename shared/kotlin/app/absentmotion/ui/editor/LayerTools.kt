@@ -82,6 +82,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import app.absentmotion.ai.AiAction
 import app.absentmotion.ai.reverseMark
 import app.absentmotion.ui.editor.effects.AiProgressDialog
+import app.absentmotion.ui.editor.effects.AiVideoDialog
+import app.absentmotion.editor.canMotionBlur
+import app.absentmotion.editor.hasMotionBlur
+import app.absentmotion.editor.toggleMotionBlur
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
@@ -276,6 +280,8 @@ fun LayerTools(state: EditorState, modifier: Modifier = Modifier, side: Boolean 
             if (still?.canCrop == true) Tile(Crop) { state.openCrop() } else null,
             if (app.absentmotion.platform.PlatformFeatures.ai && still?.mediaFill != null) Tile(AiTools) { openEffectBrowser(state, "ai") } else null,
             if (app.absentmotion.platform.PlatformFeatures.ai && video) Tile(CaptionTools) { state.playing = false; captions = true } else null,
+            if (app.absentmotion.platform.PlatformFeatures.ai && video) Tile(RotoBrushTool, enabled = ai.running == null) { state.playing = false; ai.apply(AiAction.Video) } else null,
+            if (state.canMotionBlur && !app.absentmotion.editor.MultiSelect.active) Tile(MotionBlurTool, active = still?.hasMotionBlur == true) { state.toggleMotionBlur() } else null,
             if (app.absentmotion.platform.PlatformFeatures.ai && video) Tile(ReverseTool, enabled = ai.running == null, active = still.reverseMark != null) { state.playing = false; ai.apply(AiAction.Reverse) } else null,
             if (video) Tile(BeatMarkersTool) { state.playing = false; state.beatMarkersOpen = true } else null,
             if (video) Tile(BeatLinkTool, active = still.beatLinks.isNotEmpty()) { state.playing = false; state.beatLinkOpen = true } else null,
@@ -326,6 +332,7 @@ fun LayerTools(state: EditorState, modifier: Modifier = Modifier, side: Boolean 
         }
     }
     AiProgressDialog(ai)
+    AiVideoDialog(ai, state.scene)
 }
 
 private val ToolPageEdge = 28.dp
@@ -431,6 +438,8 @@ private val EditGroup = Tool(R.string.layer_tool_edit_group, SelectionIcons.Ente
 private val FramePick = Tool(R.string.layer_tool_frame, app.absentmotion.ui.home.HomeIcons.FrameRate, 18.1f)
 private val CutoutEdge = Tool(R.string.cutout_edge, PanelIcons.TabBorder, 18.1f)
 private val ReverseTool = Tool(R.string.speed_reverse, PanelIcons.Reverse, 19.4f)
+private val RotoBrushTool = Tool(R.string.roto_brush, ChromeIcons.Freehand, 19.4f)
+private val MotionBlurTool = Tool(R.string.export_motion_blur, PanelIcons.Blending, 19.4f)
 private val ScreenshotTool = Tool(R.string.layer_tool_screenshot, PanelIcons.Screenshot, 19.4f)
 private val TexturesTool = Tool(R.string.model_textures, PanelIcons.Textures, 19.4f)
 private val PoseTool = Tool(R.string.model_pose, PanelIcons.Bone, 19.4f)
@@ -541,6 +550,14 @@ fun LayerPanel(state: EditorState, modifier: Modifier = Modifier) {
     val menuExtra: @Composable (close: () -> Unit) -> Unit = { close ->
         if (shown == 0 || shown == PIVOT_TAB) {
             if (canPivot) MenuRow(stringResource(R.string.a11y_tab_pivot), trailing = if (shown == PIVOT_TAB) PanelIcons.Check else null, divider = false) { state.transformTab = if (shown == PIVOT_TAB) 0 else PIVOT_TAB; close() }
+            MenuRow(stringResource(R.string.transform_show_z_2d), enabled = !is3dLayer, trailing = if (state.settings.showZOn2d || is3dLayer) PanelIcons.Check else null, divider = false) {
+                state.settings.showZOn2d = !state.settings.showZOn2d
+                close()
+            }
+            MenuRow(stringResource(R.string.transform_position_grid), trailing = if (state.settings.showPositionPresets) PanelIcons.Check else null, divider = false) {
+                state.settings.showPositionPresets = !state.settings.showPositionPresets
+                close()
+            }
             MenuRow(stringResource(R.string.transform_enable_xyz_rotation), enabled = !is3dLayer, trailing = if (state.settings.moveXyzRotation || is3dLayer) PanelIcons.Check else null, divider = true) {
                 val next = !state.settings.moveXyzRotation
                 state.settings.moveXyzRotation = next
@@ -584,7 +601,7 @@ fun LayerPanel(state: EditorState, modifier: Modifier = Modifier) {
     val pad: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {
         if (panel == EditorPanel.BorderShadow && !LocalRail.current) BorderShadowTabs(Modifier.align(if (deskLayout) Alignment.TopEnd else Alignment.CenterEnd).width(168.px).then(if (deskLayout) Modifier.height(PanelHeight) else Modifier.fillMaxHeight()).background(Am.Panel))
         when (panel) {
-            EditorPanel.MoveTransform -> Swap(shown, Modifier.fillMaxSize().tutorialTarget("pad"), rise = 0.dp) { MoveTransformPanel(state, layer, shown, turn, Modifier.fillMaxSize(), if (canPivot) { { state.transformTab = if (shown == PIVOT_TAB) 0 else PIVOT_TAB } } else null, moveTurn, movePad) { movePad = it } }
+            EditorPanel.MoveTransform -> Swap(shown, Modifier.fillMaxSize().tutorialTarget("pad"), rise = 0.dp) { MoveTransformPanel(state, layer, shown, turn, Modifier.fillMaxSize(), if (canPivot) { { state.transformTab = if (shown == PIVOT_TAB) 0 else PIVOT_TAB } } else null, moveTurn, movePad, is3dLayer) { movePad = it } }
             EditorPanel.ColorFill -> ColorFillPanel(state, layer, fillMedia, { fillMedia = it }, Modifier.fillMaxSize())
             EditorPanel.EditShape -> EditShapePanel(state, layer, Modifier.fillMaxSize())
             EditorPanel.Speed -> SpeedPanel(state, layer, Modifier.fillMaxSize())

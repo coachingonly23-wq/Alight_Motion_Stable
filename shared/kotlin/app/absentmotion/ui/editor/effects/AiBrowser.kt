@@ -79,6 +79,7 @@ import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
@@ -90,6 +91,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import app.absentmotion.ai.BestCutout
 import app.absentmotion.ai.CutoutChoice
+import app.absentmotion.ai.MAX_ROTO_TAPS
 import app.absentmotion.ai.MAX_TAPS
 import app.absentmotion.ai.MatteEdge
 import app.absentmotion.ai.backgroundMark
@@ -277,6 +279,99 @@ private fun SubjectPicker(picture: ImageBitmap?, turn: Int, taps: List<Tap>, hin
 }
 
 @Composable
+private fun RotoBrushPicker(
+    picture: ImageBitmap?,
+    turn: Int,
+    keep: List<Tap>,
+    exclude: List<Tap>,
+    keepMode: Boolean,
+    onMode: (Boolean) -> Unit,
+    onKeep: (List<Tap>) -> Unit,
+    onExclude: (List<Tap>) -> Unit,
+) {
+    val latestKeep by rememberUpdatedState(keep)
+    val latestExclude by rememberUpdatedState(exclude)
+    val latestMode by rememberUpdatedState(keepMode)
+    fun addSample(at: Offset, box: Rect) {
+        if (!box.contains(at)) return
+        val uv = viewToFrame((at.x - box.left) / box.width, (at.y - box.top) / box.height, turn)
+        val list = if (latestMode) latestKeep else latestExclude
+        val tooClose = list.lastOrNull()?.let { (u, v) -> kotlin.math.hypot(uv.first - u, uv.second - v) < 0.055f } == true
+        if (tooClose) return
+        val next = (list + uv).takeLast(MAX_ROTO_TAPS)
+        if (latestMode) onKeep(next) else onExclude(next)
+    }
+    Column(Modifier.padding(top = 10.dp)) {
+        Row(Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(6.dp)).background(Am.PanelInset).padding(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            val allOn = keep.isEmpty() && exclude.isEmpty()
+            Box(Modifier.weight(0.9f).fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(if (allOn) Am.FieldHi else Color.Transparent)
+                .clickable { onKeep(emptyList()); onExclude(emptyList()) }, Alignment.Center) {
+                Text(stringResource(R.string.subject_keep_all), color = if (allOn) Am.Accent else Am.OnDark, fontSize = 12.sp, maxLines = 1)
+            }
+            Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(if (keepMode && keep.isNotEmpty()) Color(0xFF2E7D32).copy(alpha = 0.45f) else if (keepMode) Am.FieldHi else Color.Transparent)
+                .clickable { onMode(true) }, Alignment.Center) {
+                Text(stringResource(R.string.roto_brush_keep), color = if (keepMode) Color(0xFF81C784) else Am.OnDark, fontSize = 12.sp, maxLines = 1)
+            }
+            Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(if (!keepMode && exclude.isNotEmpty()) Color(0xFFC62828).copy(alpha = 0.45f) else if (!keepMode) Am.FieldHi else Color.Transparent)
+                .clickable { onMode(false) }, Alignment.Center) {
+                Text(stringResource(R.string.roto_brush_remove), color = if (!keepMode) Color(0xFFEF9A9A) else Am.OnDark, fontSize = 12.sp, maxLines = 1)
+            }
+            Box(Modifier.weight(0.8f).fillMaxHeight().clip(RoundedCornerShape(5.dp))
+                .clickable(enabled = !allOn) {
+                    onKeep(emptyList())
+                    onExclude(emptyList())
+                }, Alignment.Center) {
+                Text(stringResource(R.string.roto_brush_clear), color = if (allOn) Am.Caption else Am.OnDark, fontSize = 11.sp, maxLines = 1)
+            }
+        }
+        Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(190.dp).clip(RoundedCornerShape(6.dp)).background(Am.PanelInset), Alignment.Center) {
+            if (picture == null) Text(stringResource(R.string.about_loading), color = Am.Caption, fontSize = 12.sp)
+            else Canvas(
+                Modifier.fillMaxSize()
+                    .pointerInput(picture, turn) {
+                        detectTapGestures { at ->
+                            val box = fitted(picture, size.width.toFloat(), size.height.toFloat())
+                            addSample(at, box)
+                        }
+                    }
+                    .pointerInput(picture, turn) {
+                        detectDragGestures(onDragStart = { at ->
+                            val box = fitted(picture, size.width.toFloat(), size.height.toFloat())
+                            addSample(at, box)
+                        }) { change, _ ->
+                            change.consume()
+                            val box = fitted(picture, size.width.toFloat(), size.height.toFloat())
+                            addSample(change.position, box)
+                        }
+                    },
+            ) {
+                val box = fitted(picture, size.width.toFloat(), size.height.toFloat())
+                drawImage(picture, dstOffset = IntOffset(box.left.roundToInt(), box.top.roundToInt()),
+                    dstSize = IntSize(box.width.roundToInt().coerceAtLeast(1), box.height.roundToInt().coerceAtLeast(1)))
+                val r = 10.dp.toPx()
+                for ((u, v) in keep) {
+                    val (x, y) = frameToView(u, v, turn)
+                    val at = Offset(box.left + x * box.width, box.top + y * box.height)
+                    drawCircle(Color(0xFF4CAF50).copy(alpha = 0.45f), r, at)
+                    drawCircle(Color(0xFFA5D6A7), 2.5.dp.toPx(), at)
+                }
+                for ((u, v) in exclude) {
+                    val (x, y) = frameToView(u, v, turn)
+                    val at = Offset(box.left + x * box.width, box.top + y * box.height)
+                    drawCircle(Color(0xFFEF5350).copy(alpha = 0.5f), r, at)
+                    drawCircle(Color(0xFFFFCDD2), 2.5.dp.toPx(), at)
+                }
+            }
+        }
+        Text(
+            stringResource(if (keep.isEmpty() && exclude.isEmpty()) R.string.roto_brush_hint else R.string.subject_chosen),
+            Modifier.padding(top = 6.dp).fillMaxWidth(),
+            color = Am.Caption, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2,
+        )
+    }
+}
+
+@Composable
 internal fun AiVideoDialog(tools: AiTools, scene: Scene) {
     val layer = tools.videoSetup ?: return
     val media = layer.mediaFill?.uri?.let(scene::media)
@@ -304,7 +399,16 @@ internal fun AiVideoDialog(tools: AiTools, scene: Scene) {
                         }
                     }
                 }
-                SubjectPicker(frame, media?.orientation ?: 0, tools.subject, stringResource(R.string.subject_hint_video)) { tools.subject = it }
+                RotoBrushPicker(
+                    frame,
+                    media?.orientation ?: 0,
+                    tools.subject,
+                    tools.excludeSubject,
+                    tools.rotoBrushMode,
+                    { tools.rotoBrushMode = it },
+                    { tools.subject = it },
+                    { tools.excludeSubject = it },
+                )
                 Text(
                     when {
                         tooLong -> pluralStringResource(R.plurals.aibrowser_too_long, MAX_MATTE_SECONDS / 60, (MAX_MATTE_SECONDS / 60).toString())

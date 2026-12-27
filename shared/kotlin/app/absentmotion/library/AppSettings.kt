@@ -42,6 +42,9 @@ class AppSettings(private val context: Context) {
     private var rotate3dState by mutableStateOf(prefs.getBoolean("rotate3d", false))
     private var rotateFreeState by mutableStateOf(prefs.getBoolean("rotateFree", false))
     private var moveXyzRotationState by mutableStateOf(prefs.getBoolean("moveXyzRotation", false))
+    private var showLightGizmosState by mutableStateOf(prefs.getBoolean("showLightGizmos", true))
+    private var showZOn2dState by mutableStateOf(prefs.getBoolean("showZOn2d", false))
+    private var showPositionPresetsState by mutableStateOf(prefs.getBoolean("showPositionPresets", true))
     private var legacyRotationDialState by mutableStateOf(prefs.getBoolean("legacyRotationDial", false))
     private var openGlState by mutableStateOf(prefs.getBoolean("graphicsOpenGl", true))
     private var ffampState by mutableStateOf(app.absentmotion.media.ffampChosen(prefs))
@@ -189,6 +192,18 @@ class AppSettings(private val context: Context) {
     var moveXyzRotation: Boolean
         get() = moveXyzRotationState
         set(value) { moveXyzRotationState = value; prefs.edit().putBoolean("moveXyzRotation", value).apply() }
+
+    var showLightGizmos: Boolean
+        get() = showLightGizmosState
+        set(value) { showLightGizmosState = value; prefs.edit().putBoolean("showLightGizmos", value).apply() }
+
+    var showZOn2d: Boolean
+        get() = showZOn2dState
+        set(value) { showZOn2dState = value; prefs.edit().putBoolean("showZOn2d", value).apply() }
+
+    var showPositionPresets: Boolean
+        get() = showPositionPresetsState
+        set(value) { showPositionPresetsState = value; prefs.edit().putBoolean("showPositionPresets", value).apply() }
 
     var legacyRotationDial: Boolean
         get() = legacyRotationDialState
