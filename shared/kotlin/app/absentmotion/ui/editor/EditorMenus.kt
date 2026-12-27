@@ -63,6 +63,9 @@ import app.absentmotion.editor.canClip
 import app.absentmotion.editor.toggleClippingMask
 import app.absentmotion.editor.toggleIgnoreCamera
 import app.absentmotion.editor.canIgnoreCamera
+import app.absentmotion.editor.canMotionBlur
+import app.absentmotion.editor.hasMotionBlur
+import app.absentmotion.editor.toggleMotionBlur
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -253,6 +256,13 @@ internal fun LayerMenu(state: EditorState, position: PopupPositionProvider = Rig
             MenuRow(stringResource(R.string.menu_stretch_to_canvas)) { scope.launch { state.compositionArea("stretch"); onDismiss() } }
             if (state.canIgnoreCamera && !MultiSelect.active) MenuRow(stringResource(if (state.selectedLayer?.node?.get("ignoreCamera") == "true") R.string.menu_follow_camera else R.string.menu_ignore_camera)) {
                 state.toggleIgnoreCamera()
+                onDismiss()
+            }
+            if (state.canMotionBlur && !MultiSelect.active) MenuRow(
+                stringResource(R.string.export_motion_blur),
+                subText = stringResource(if (state.selectedLayer?.hasMotionBlur == true) R.string.camera_on else R.string.camera_off),
+            ) {
+                state.toggleMotionBlur()
                 onDismiss()
             }
             val group = state.selectedLayer?.isPlainGroup == true && !MultiSelect.active

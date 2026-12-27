@@ -37,9 +37,9 @@ android {
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
-        applicationId = if (testCopy) "app.absentmotion.test" else if (testerBuild) "app.absentmotion.tester" else "app.absentmotion"
-        if (testCopy) versionNameSuffix = "-test"
-        manifestPlaceholders["appLabel"] = if (testCopy) "AbsentMotion Test" else if (testerBuild) "AbsentMotion Tester" else "AbsentMotion"
+        applicationId = if (testCopy) "app.absentmotion.v12" else if (testerBuild) "app.absentmotion.tester" else "app.absentmotion"
+        if (testCopy) versionNameSuffix = "-v12"
+        manifestPlaceholders["appLabel"] = if (testCopy) "AbsentMotion v12" else if (testerBuild) "AbsentMotion Tester" else "AbsentMotion"
         minSdk = 33
         targetSdk = 37
         versionCode = appVersion.getProperty("versionCode").toInt()

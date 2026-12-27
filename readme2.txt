@@ -547,13 +547,34 @@ File: android/src/test/kotlin/app/absentmotion/library/ImporterTest.kt
 Note: _PATCH_FOR_GITHUB_V11.zip is cumulative (all Build v5–v11 files, 25 entries; supersedes v10 and can be applied directly over e4bf4f7ac, v6, v7, v8, v9, or v10).
 
 ------------------------------------------------------------------------
-23. DOCUMENTATION UPDATED
+23. BUILD V12 UPDATES (LAYER MOTION BLUR TOGGLE + AUTO 2D/3D TRANSFORM)
 ------------------------------------------------------------------------
-- README.md : Updated "Alight_Motion_Stable Fork Changelog & Roadmap" with Build v11 updates.
+File: shared/kotlin/app/absentmotion/editor/StructureActions.kt
+- Added Layer.hasMotionBlur, EditorState.canMotionBlur (excludes audio, light, nullobj), and EditorState.toggleMotionBlur() (lookup runs inside editSelected lambda to avoid stale indices).
+- Enabling inserts absent.motionblur (gen="layerblur", tune="1" matching camera.cpp default) or unhides an existing hidden absent.motionblur; disabling removes gen="layerblur" or hides user-added absent.motionblur so custom keyframes are never lost.
+
+File: shared/kotlin/app/absentmotion/ui/editor/EditorMenus.kt
+- Added one-tap Motion Blur row (On/Off subText) in LayerMenu when state.canMotionBlur && !MultiSelect.active, reusing existing localized strings (R.string.export_motion_blur, R.string.camera_on, R.string.camera_off). Zero new i18n keys, zero extra load when Off.
+
+File: shared/kotlin/app/absentmotion/ui/editor/LayerTools.kt
+- Added is3dLayer check (model, light, camera with depthOrder, threeD=="true", or hasTilt()) so 3D layers automatically open 3D Transform (X/Y/Z + ROT X/Y/Z + 3D AxesTab) and 2D layers keep 2D Transform.
+- Marked transform_enable_xyz_rotation and transform_3d_rotation menu rows checked and disabled while is3dLayer is true (still toggleable on 2D layers).
+
+File: android/build.gradle.kts, tools/apk_check.py & shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt
+- Changed amTest package ID to app.absentmotion.v12, versionNameSuffix to -v12, and appLabel to AbsentMotion v12 (installs side-by-side with both app.absentmotion and app.absentmotion.test).
+- Updated tools/apk_check.py line 146 to accept app.absentmotion.v12.
+- Updated SettingsPage.kt appTitle check to display "AbsentMotion v12" for .v12, "AbsentMotion Test" for .test, else "AbsentMotion".
+
+Note: _PATCH_FOR_GITHUB_V12.zip is cumulative (all Build v5–v12 files, 31 entries; supersedes v11).
+
+------------------------------------------------------------------------
+24. DOCUMENTATION UPDATED
+------------------------------------------------------------------------
+- README.md : Updated "Alight_Motion_Stable Fork Changelog & Roadmap" with Build v12 updates.
 - readme2.txt : Updated this detailed line-by-line change log file.
 
 ------------------------------------------------------------------------
-24. NEXT PLANNED STEPS
+25. NEXT PLANNED STEPS
 ------------------------------------------------------------------------
 - Upload/push this repository to GitHub as Alight_Motion_Stable (remember to check/fork FFamp submodule!).
 - Run GitHub Actions workflow: build (compat-apk + verify).

@@ -259,7 +259,12 @@ private fun AppCard() {
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 val context = LocalContext.current
-                val appTitle = if (context.applicationInfo.packageName.endsWith(".test")) "AbsentMotion Test" else "AbsentMotion"
+                val pkg = context.applicationInfo.packageName
+        val appTitle = when {
+            pkg.endsWith(".v12") -> "AbsentMotion v12"
+            pkg.endsWith(".test") -> "AbsentMotion Test"
+            else -> "AbsentMotion"
+        }
                 Text(appTitle, color = Am.HomeInk, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                 if (version.isNotEmpty()) Text(stringResource(R.string.about_version, version.keptLeftToRight()), color = Am.HomeDim, fontSize = 14.sp)
             }

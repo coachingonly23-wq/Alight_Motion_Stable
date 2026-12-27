@@ -504,9 +504,12 @@ fun LayerPanel(state: EditorState, modifier: Modifier = Modifier) {
     val shown = state.transformTab.takeIf(usableTab) ?: 0
     if (shown != state.transformTab) SideEffect { state.transformTab = shown }
     val catalog by state.engine.effects.collectAsState()
-    val threeD = !desk && shown == ROTATE_TAB && (state.settings.rotate3d || layer.hasTilt()) && (selected.kind != "camera" || state.scene.depthOrder)
+    val is3dLayer = selected.kind == "model" || selected.kind == "light" ||
+        (selected.kind == "camera" && state.scene.depthOrder) ||
+        selected.node["threeD"] == "true" || layer.hasTilt()
+    val threeD = !desk && shown == ROTATE_TAB && (state.settings.rotate3d || is3dLayer) && (selected.kind != "camera" || state.scene.depthOrder)
     val turn = if (move) turnFor(selected, catalog, shown, threeD) else null
-    val moveXyz = move && shown == 0 && state.settings.moveXyzRotation
+    val moveXyz = move && shown == 0 && (state.settings.moveXyzRotation || is3dLayer)
     val moveTurn = if (moveXyz) (turnFor(selected, catalog, TILT_TAB, threeD = true) ?: Turn()) else null
     var movePad by remember(selected.id) { mutableStateOf(MovePadState()) }
     val moveCanTilt = selected.kind != "camera" || state.scene.depthOrder
@@ -538,7 +541,7 @@ fun LayerPanel(state: EditorState, modifier: Modifier = Modifier) {
     val menuExtra: @Composable (close: () -> Unit) -> Unit = { close ->
         if (shown == 0 || shown == PIVOT_TAB) {
             if (canPivot) MenuRow(stringResource(R.string.a11y_tab_pivot), trailing = if (shown == PIVOT_TAB) PanelIcons.Check else null, divider = false) { state.transformTab = if (shown == PIVOT_TAB) 0 else PIVOT_TAB; close() }
-            MenuRow(stringResource(R.string.transform_enable_xyz_rotation), trailing = if (state.settings.moveXyzRotation) PanelIcons.Check else null, divider = true) {
+            MenuRow(stringResource(R.string.transform_enable_xyz_rotation), enabled = !is3dLayer, trailing = if (state.settings.moveXyzRotation || is3dLayer) PanelIcons.Check else null, divider = true) {
                 val next = !state.settings.moveXyzRotation
                 state.settings.moveXyzRotation = next
                 if (next && shown == PIVOT_TAB) state.transformTab = 0
@@ -546,7 +549,7 @@ fun LayerPanel(state: EditorState, modifier: Modifier = Modifier) {
             }
         }
         if (!desk && shown == ROTATE_TAB && (selected.kind != "camera" || state.scene.depthOrder)) {
-            MenuRow(stringResource(R.string.transform_3d_rotation), enabled = !layer.hasTilt() && (turn?.effect ?: -1) < 0, trailing = if (state.settings.rotate3d || turn != null) PanelIcons.Check else null, divider = turn == null) { state.settings.rotate3d = !state.settings.rotate3d; close() }
+            MenuRow(stringResource(R.string.transform_3d_rotation), enabled = !is3dLayer && (turn?.effect ?: -1) < 0, trailing = if (state.settings.rotate3d || turn != null) PanelIcons.Check else null, divider = turn == null) { state.settings.rotate3d = !state.settings.rotate3d; close() }
             if (turn != null) MenuRow(stringResource(R.string.transform_free_rotate), trailing = if (state.settings.rotateFree) PanelIcons.Check else null, divider = true) { state.settings.rotateFree = !state.settings.rotateFree; close() }
         }
     }

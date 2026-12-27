@@ -56,6 +56,8 @@ import app.absentmotion.model.cameraZoomOf
 import app.absentmotion.model.withCameraFrameScaled
 import app.absentmotion.model.effectProperty
 import app.absentmotion.model.effects
+import app.absentmotion.model.removeEffect
+import app.absentmotion.model.withEffect
 import app.absentmotion.model.finiteFloat
 import app.absentmotion.model.valueAt
 
@@ -260,6 +262,31 @@ fun EditorState.toggleIgnoreCamera() {
     val layer = selected ?: return
     val on = layer.node["ignoreCamera"] == "true"
     editSelected { it.copy(node = it.node.with("ignoreCamera", if (on) null else "true")) }
+}
+
+val Layer.hasMotionBlur: Boolean get() = effects.any { it["id"] == "absent.motionblur" && it["hidden"] != "true" }
+
+val EditorState.canMotionBlur: Boolean get() = selectedId?.let { id -> scene.layers.any { it.id == id && it.kind !in setOf("audio", "light", "nullobj") } } == true
+
+fun EditorState.toggleMotionBlur() {
+    editSelected { cur ->
+        val visible = cur.effects.indexOfFirst { it["id"] == "absent.motionblur" && it["hidden"] != "true" }
+        if (visible >= 0) {
+            if (cur.effects[visible]["gen"] == "layerblur") cur.removeEffect(visible)
+            else cur.withEffect(visible) { it.with("hidden", "true") }
+        } else {
+            val hidden = cur.effects.indexOfFirst { it["id"] == "absent.motionblur" }
+            if (hidden >= 0) cur.withEffect(hidden) { it.with("hidden", null) }
+            else {
+                val blur = XmlNode(
+                    "effect",
+                    mapOf("id" to "absent.motionblur", "gen" to "layerblur"),
+                    listOf(XmlNode("property", mapOf("name" to "tune", "type" to "float", "value" to "1"))),
+                )
+                cur.copy(node = cur.node.copy(children = cur.node.children + blur))
+            }
+        }
+    }
 }
 
 val EditorState.canIgnoreCamera: Boolean get() = selectedId?.let { id -> scene.layers.any { it.kind == "camera" } && scene.layers.any { it.id == id && it.kind != "camera" && it.kind != "light" && it.kind != "audio" } } == true

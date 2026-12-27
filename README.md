@@ -226,12 +226,28 @@ This fork targets **Android 8–12+ (`compat` build only)** compiled on **GitHub
 - **`android/src/test/kotlin/app/absentmotion/library/ImporterTest.kt`:** Updated `opened` expectation from `4` (`1` peek + `3` passes) to `3` (`1` peek + `2` passes) to match the eliminated Pass 2 decompression.
 - **Cumulative:** `_PATCH_FOR_GITHUB_V11.zip` includes all Build v5–v11 changes (`25` files).
 
+### Build v12 Updates (Layer Motion Blur Toggle + Auto 2D/3D Transform + `app.absentmotion.v12`)
+- **`android/build.gradle.kts`, `tools/apk_check.py`, `shared/kotlin/app/absentmotion/ui/home/SettingsPage.kt`:**
+  - Changed side-by-side `amTest` package ID from `app.absentmotion.test` to **`app.absentmotion.v12`** (`versionNameSuffix = "-v12"`, launcher/settings label **`AbsentMotion v12`**) so it installs alongside both official `app.absentmotion` and older `app.absentmotion.test` without uninstalling either.
+  - Updated `tools/apk_check.py` to accept `app.absentmotion.v12` alongside `app.absentmotion` and `app.absentmotion.test`.
+- **`shared/kotlin/app/absentmotion/editor/StructureActions.kt` & `shared/kotlin/app/absentmotion/ui/editor/EditorMenus.kt`:**
+  - Added `Layer.hasMotionBlur`, `EditorState.canMotionBlur`, and `EditorState.toggleMotionBlur()`.
+  - Added a one-tap **Motion Blur** (`On`/`Off`) row in Layer Menu (`⋮`), default **OFF** (`0` extra load when off).
+  - Enabling inserts `absent.motionblur` (`gen="layerblur"`, `tune="1"` matching `camera.cpp` default); disabling removes `gen="layerblur"` or hides user-added `absent.motionblur` without deleting keyframes. Reuses existing localized strings (`export_motion_blur`, `camera_on`, `camera_off` — zero new i18n keys).
+- **`shared/kotlin/app/absentmotion/ui/editor/LayerTools.kt`:**
+  - Added `is3dLayer` detection (`model`, `light`, `camera` when `depthOrder` is enabled, `threeD == "true"`, or `layer.hasTilt()`).
+  - Automatically shows **3D Transform** (`X/Y/Z` position + `ROT X/Y/Z` + 3D `AxesTab`) on 3D layers and keeps **2D Transform** on 2D layers (manual override toggles remain available on 2D layers and show checked/locked on 3D layers).
+- **Cumulative:** `_PATCH_FOR_GITHUB_V12.zip` includes all Build v5–v12 changes (`31` files).
+
 ### Planned Next (One Step at a Time)
-1. **Cloud build verification:** Push `_PATCH_FOR_GITHUB_V11.zip` to GitHub repository `Alight_Motion_Stable` and run GitHub Actions (`compat-apk` + `verify`).
+1. **Cloud build verification:** Push `_PATCH_FOR_GITHUB_V12.zip` to GitHub repository `Alight_Motion_Stable` and run GitHub Actions (`compat-apk` + `verify`).
 2. **Device testing:** Test on Realme 9i 4G & Redmi Note 7 Pro:
+   - Verify Layer Menu → **Motion Blur** toggles cleanly (`Off` by default, no lag when `Off`).
    - Import the lagging `.amproj` / `.absproj` / `.xml` project and verify it finishes without hanging.
-   - Play 10–20 s on the exact same 1 video and collect both `AMCache` (`renders` vs `frames`) and `AMPlay` (`meanMs`/`maxMs`/`slow16`/`slow33`).
-3. **Full changelog:** See `readme2.txt` for a line-by-line log of every change, addition, and removal.
+   - Verify Proxy toggle no longer needs OFF → ON.
+   - Play 10–20 s on the exact same 1 video and collect `AMCache` + `AMPlay` + `gfxinfo`.
+3. **Needs sample before touching C++:** Share 1 failing custom `user.*` effect JSON/name + built-in effect name + copy method for the Null/Adjustment effect bug.
+4. **Full changelog:** See `readme2.txt` for a line-by-line log of every change, addition, and removal.
 
 ## What it does
 
