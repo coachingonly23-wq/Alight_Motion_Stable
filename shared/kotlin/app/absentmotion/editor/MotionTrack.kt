@@ -272,8 +272,8 @@ internal fun Scene.withTrack(apply: TrackApply, motion: Map<Int, Sim>): Scene {
         val o = apply.origin
         val at = s.map(Pt(o.x, o.y))
         val world = if (isCamera) {
-            val sc = if (apply.rotateScale) s.scale.coerceIn(0.25, 4.0) else 1.0
-            val deg = if (apply.rotateScale) turns[i] else 0.0
+            val sc = if (apply.rotateScale && s.scale.isFinite()) s.scale.coerceIn(0.25, 4.0) else 1.0
+            val deg = if (apply.rotateScale && turns[i].isFinite()) turns[i] else 0.0
             val dx = (at.x - o.x).toDouble()
             val dy = (at.y - o.y).toDouble()
             val rad = Math.toRadians(-deg)

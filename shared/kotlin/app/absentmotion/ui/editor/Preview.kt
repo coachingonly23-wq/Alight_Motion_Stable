@@ -1025,7 +1025,7 @@ private fun LightOverlay(state: EditorState, scale: Float, offset: Offset) {
                         val s = kotlin.math.sin(a).toFloat()
                         drawLine(tint, at + Offset(c, s) * (ring * 1.05f), at + Offset(c, s) * (ring * 1.38f), stroke, StrokeCap.Round)
                     }
-                    val rad = light.rotation * (kotlin.math.PI / 180.0)
+                    val rad = -light.rotation * (kotlin.math.PI / 180.0)
                     val dir = Offset(kotlin.math.cos(rad).toFloat(), kotlin.math.sin(rad).toFloat())
                     val tip = at + dir * (ring * 2.1f)
                     drawLine(outline, at + dir * (ring * 0.5f), tip, stroke * 1.6f, StrokeCap.Round)

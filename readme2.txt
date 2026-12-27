@@ -594,6 +594,8 @@ Note: _PATCH_FOR_GITHUB_V13.zip is cumulative (all Build v5-v13 files; supersede
 
 Note: _PATCH_FOR_GITHUB_V13.zip stays frozen for Option 1; _PATCH_FOR_GITHUB_V14_CAMERA_FOLLOW.zip adds Option 2 + Option 3 Step 1 on top.
 CI fix: Fixed MoveTransformPanel.kt:372 PanelIcon package prefix (removed wrong app.absentmotion.ui.editor. prefix); synced all 11 new string keys to all 25 non-English shared/res/values-*/strings.xml files and tools/i18n_source.json.
+CI fix 2: Removed redundant .toFloat() on DrawScope size.width/size.height at AiBrowser.kt:348 (-Werror).
+Audit fixes: Fixed inverted LightOverlay directional rotation sign in Preview.kt:1028 (-light.rotation to match scene.cpp/camera.cpp); added NaN/Inf guards on s.scale and turns[i] in MotionTrack.kt:275-276; fixed hasDepth false positive on Z=0 2D location keyframes in MoveTransformPanel.kt:166.
 
 ------------------------------------------------------------------------
 25. DOCUMENTATION UPDATED

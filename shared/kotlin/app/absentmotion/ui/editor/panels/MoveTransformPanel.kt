@@ -163,7 +163,9 @@ internal fun MoveTransformPanel(
 @Composable
 private fun PositionTab(state: EditorState, layer: Layer, onFlip: (() -> Unit)?, moveTurn: Turn? = null, movePad: MovePadState = MovePadState(), is3dLayer: Boolean = false, onMovePad: (MovePadState) -> Unit = {}) {
     val at = layer.location
-    val hasDepth = abs(at[2]) > 1e-4f || layer.element(PropRef.Location)?.children?.any { it.name == "kf" } == true
+    val hasDepth = abs(at[2]) > 1e-4f || layer.element(PropRef.Location)?.children?.any {
+        it.name == "kf" && it["v"]?.split(',')?.getOrNull(2)?.toFloatOrNull()?.let { z -> abs(z) > 1e-4f } == true
+    } == true
     val showZ = is3dLayer || state.settings.showZOn2d || hasDepth
     var depth by remember(layer.id) { mutableStateOf(false) }
     var posGridOpen by remember(layer.id) { mutableStateOf(false) }
