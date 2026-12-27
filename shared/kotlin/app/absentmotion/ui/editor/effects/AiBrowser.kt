@@ -345,7 +345,7 @@ private fun RotoBrushPicker(
                         }
                     },
             ) {
-                val box = fitted(picture, size.width.toFloat(), size.height.toFloat())
+                val box = fitted(picture, size.width, size.height)
                 drawImage(picture, dstOffset = IntOffset(box.left.roundToInt(), box.top.roundToInt()),
                     dstSize = IntSize(box.width.roundToInt().coerceAtLeast(1), box.height.roundToInt().coerceAtLeast(1)))
                 val r = 10.dp.toPx()
