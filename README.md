@@ -257,12 +257,24 @@ This fork targets **Android 8–12+ (`compat` build only)** compiled on **GitHub
   - Added 10 new English string keys in `shared/res/values/strings.xml`.
 - **`shared/cpp/styles.cpp` & `shared/kotlin/app/absentmotion/editor/StructureActions.kt`:**
   - Enabled **Motion Blur** on `nullobj` layers: allowed `absent.motionblur` through `Shared()` in `InheritEffects()` (child's own motion blur still takes priority) and auto-set `applyToChildren="true"` when toggling Motion Blur on a `nullobj`.
-- **Cumulative:** `_PATCH_FOR_GITHUB_V12.zip` includes all Build v5–v12 changes (`31` files).
+- **Cumulative (frozen Option 1):** `_PATCH_FOR_GITHUB_V13.zip` includes all Build v5–v13 changes (`39` files).
+
+### Build v14 Prep (Option 2: 2.5D Camera Follow + Option 3 Step 1: OpenCV/Eigen CI Probe)
+- **`shared/kotlin/app/absentmotion/editor/MotionTrack.kt`, `TrackActions.kt`, `ui/editor/TrackEditor.kt`, `shared/res/values/strings.xml`:**
+  - Added **`New Camera (2.5D)`** target option inside existing `Track Motion` UI (and enabled existing `camera` layers in `trackTargets`).
+  - Reuses existing C++ `motion::Tracker` (1–2 point 2D similarity) with exact inverse `camera.cpp:Look()` math to keyframe `location X/Y/Z` (pan + clamped zoom `0.25x–4.0x`) and `rotation Z` (roll). *Note: 2.5D pan/zoom/roll follow only, not true 3D depth parallax.*
+- **`.github/workflows/probe-3d-tracker-deps.yml`:**
+  - Standalone manual `workflow_dispatch` probe workflow (`build.yml` untouched) to test compiling **Eigen 3.4.0** + minimal static **OpenCV 4.10.0** (`core,imgproc,video,calib3d`) for `arm64-v8a` (`NDK 30.0.16248370`, `CMake 3.31.6`) and print exact `.a` sizes before implementing any true 3D SfM solver.
+- **Cumulative:** `_PATCH_FOR_GITHUB_V14_CAMERA_FOLLOW.zip` includes all Build v5–v13 changes plus Option 2 + Option 3 Step 1.
 
 ### Planned Next (One Step at a Time)
-1. **Cloud build verification:** Push `_PATCH_FOR_GITHUB_V12.zip` to GitHub repository `Alight_Motion_Stable` and run GitHub Actions (`compat-apk` + `verify`).
-2. **Device testing:** Test on Realme 9i 4G & Redmi Note 7 Pro:
-   - Verify Layer Menu → **Motion Blur** toggles cleanly (`Off` by default, no lag when `Off`).
+1. **Option 1 — Verify v13 first:** Push `_PATCH_FOR_GITHUB_V13.zip` to GitHub repository `Alight_Motion_Stable` and run GitHub Actions (`compat-apk` + `verify`).
+2. **Option 2 — Verify v14 2.5D Camera Follow:** After v13 passes, push `_PATCH_FOR_GITHUB_V14_CAMERA_FOLLOW.zip` (note: keep v13 `applicationId` or bump to `.v14` when ready).
+3. **Option 3 Step 1 — Run probe:** Manually trigger `probe-3d-tracker-deps` in GitHub Actions to measure real Eigen + OpenCV `arm64-v8a` compile pass/fail and exact `.a` sizes before writing any 3D SfM solver.
+4. **Device testing:** Test on Realme 9i 4G & Redmi Note 7 Pro:
+   - Verify Layer Menu / `more` page → **Motion Blur** toggles cleanly (`Off` by default, incl. Null Layer `applyToChildren`).
+   - Verify Light gizmo visibility in preview + `Roto Brush` `+ Keep` / `- Remove` drag-to-brush.
+   - Verify `3×3` Position grid, 1-tap `Pivot`, and clean 2D `X|Y` (`Show Z on 2D` default OFF).
    - Import the lagging `.amproj` / `.absproj` / `.xml` project and verify it finishes without hanging.
    - Verify Proxy toggle no longer needs OFF → ON.
    - Play 10–20 s on the exact same 1 video and collect `AMCache` + `AMPlay` + `gfxinfo`.

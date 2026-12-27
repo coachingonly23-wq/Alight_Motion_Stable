@@ -266,12 +266,25 @@ internal fun Scene.withTrack(apply: TrackApply, motion: Map<Int, Sim>): Scene {
     if (tracked.isEmpty()) return this
     val parent = chain(target).getOrNull(1)
     val turns = unwrapDegrees(tracked.map { motion.getValue(it).degrees })
+    val isCamera = target.kind == "camera"
     val placed = tracked.mapIndexedNotNull { i, f ->
         val s = motion.getValue(f)
         val o = apply.origin
         val at = s.map(Pt(o.x, o.y))
-        val k = if (apply.rotateScale) s.scale.toFloat() else 1f
-        val world = Place(at.x, at.y, o.px, o.py, o.sx * k, o.sy * k, if (apply.rotateScale) o.rot + turns[i].toFloat() else o.rot, o.z)
+        val world = if (isCamera) {
+            val sc = if (apply.rotateScale) s.scale.coerceIn(0.25, 4.0) else 1.0
+            val deg = if (apply.rotateScale) turns[i] else 0.0
+            val dx = (at.x - o.x).toDouble()
+            val dy = (at.y - o.y).toDouble()
+            val rad = Math.toRadians(-deg)
+            val rx = dx * cos(rad) - dy * sin(rad)
+            val ry = dx * sin(rad) + dy * cos(rad)
+            val zBase = if (abs(o.z) > 1e-3f) o.z else -max(width, height) / tan(Math.toRadians(30.0)).toFloat() / 2f
+            Place((o.x - rx / sc).toFloat(), (o.y - ry / sc).toFloat(), o.px, o.py, o.sx, o.sy, (o.rot - deg).toFloat(), (zBase / sc).toFloat())
+        } else {
+            val k = if (apply.rotateScale) s.scale.toFloat() else 1f
+            Place(at.x, at.y, o.px, o.py, o.sx * k, o.sy * k, if (apply.rotateScale) o.rot + turns[i].toFloat() else o.rot, o.z)
+        }
         (if (parent == null) world else decompose(world, place(parent, frameStart(f)), target.pull(frameStart(f), fps)))?.let { f to it }
     }
     if (placed.isEmpty()) return this
@@ -282,7 +295,7 @@ internal fun Scene.withTrack(apply: TrackApply, motion: Map<Int, Sim>): Scene {
         add(Triple("location", LOCATION_TOLERANCE, local.map { it.part("location") }))
         if (apply.rotateScale) {
             add(Triple("rotation", ROTATION_TOLERANCE, local.map { it.part("rotation") }))
-            add(Triple("scale", SCALE_TOLERANCE, local.map { it.part("scale") }))
+            if (!isCamera) add(Triple("scale", SCALE_TOLERANCE, local.map { it.part("scale") }))
         }
     }
     val snap = 250f / fps / length
@@ -304,9 +317,21 @@ internal fun trackNull(id: Long, video: Layer, at: Pt, label: String): Layer = L
     )),
 )
 
+internal fun trackCamera(id: Long, video: Layer, label: String, width: Int, height: Int, zoom: Float): Layer {
+    fun value(name: String, v: Float) = XmlNode(name, mapOf("value" to formatFloats(floatArrayOf(v))))
+    return Layer(
+        XmlNode("camera", linkedMapOf("id" to "$id", "label" to label, "startTime" to "${video.startTime}", "endTime" to "${video.endTime}", "type" to "perspective"), listOf(
+            XmlNode("transform", children = listOf(XmlNode("location", mapOf("value" to formatFloats(floatArrayOf(width / 2f, height / 2f, -zoom)))))),
+            value("fov", 60f),
+            XmlNode("focus-blur", mapOf("enabled" to "false"), listOf(value("strength", 0.5f), value("depth-of-field", zoom / 10), value("distance", zoom))),
+            XmlNode("fog", mapOf("enabled" to "false"), listOf(XmlNode("color", mapOf("value" to "#ffffffff")), value("near-z", zoom), value("far-z", zoom * 2))),
+        )),
+    )
+}
+
 internal fun Scene.trackTargets(video: Layer): List<Layer> {
     val above = chain(video).map { it.id }.toSet()
-    return layers.filter { it.id !in above && it.kind != "audio" && it.kind != "camera" }
+    return layers.filter { it.id !in above && it.kind != "audio" }
 }
 
 internal class TrackRun(val frames: List<Int>, val points: List<Pt>, val base: Sim)
@@ -315,6 +340,7 @@ class TrackMode(layerId: Long) : DrawingMode(layerId, created = false) {
     val points = mutableStateListOf<Pt>()
     var range by mutableStateOf(TrackRange.Forward)
     var target by mutableStateOf<Long?>(null)
+    var createCamera by mutableStateOf(false)
     var running by mutableStateOf(false)
     var progress by mutableFloatStateOf(0f)
     var message by mutableStateOf("")

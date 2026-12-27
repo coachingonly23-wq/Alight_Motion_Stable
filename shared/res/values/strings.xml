@@ -3623,4 +3623,5 @@
     <string name="roto_brush_hint">Brush over the subject to keep (+) or stray parts to remove (-).</string>
     <string name="transform_show_z_2d">Show Z on 2D layers</string>
     <string name="transform_position_grid">Position grid</string>
+    <string name="track_new_camera">New Camera (2.5D)</string>
 </resources>

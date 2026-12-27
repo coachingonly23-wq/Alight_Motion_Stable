@@ -187,11 +187,12 @@ private fun TargetChoice(state: EditorState, mode: TrackMode, enabled: Boolean) 
     Row(Modifier.fillMaxWidth().height(34.dp).alpha(if (enabled) 1f else DimAlpha), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.apply_to), Modifier.width(72.dp).padding(end = 4.dp), color = Am.Caption, maxLines = 1, autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(8.sp, 12.sp, 0.5.sp))
         Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(Am.PanelInset).clickable(enabled = enabled) { open = true }.padding(horizontal = 10.dp), Alignment.CenterStart) {
-            Text(chosen?.shownName() ?: stringResource(R.string.track_new_null), color = Am.OnDark, fontSize = 12.sp, maxLines = 1)
+            Text(chosen?.shownName() ?: stringResource(if (mode.createCamera) R.string.track_new_camera else R.string.track_new_null), color = Am.OnDark, fontSize = 12.sp, maxLines = 1)
             Presence(open) {
                 MenuPopup(DropOrRise, { open = false }) {
-                    MenuRow(stringResource(R.string.track_new_null)) { mode.target = null; open = false }
-                    for (layer in targets) MenuRow(layer.shownName()) { mode.target = layer.id; open = false }
+                    MenuRow(stringResource(R.string.track_new_null)) { mode.target = null; mode.createCamera = false; open = false }
+                    MenuRow(stringResource(R.string.track_new_camera)) { mode.target = null; mode.createCamera = true; open = false }
+                    for (layer in targets) MenuRow(layer.shownName()) { mode.target = layer.id; mode.createCamera = false; open = false }
                 }
             }
         }

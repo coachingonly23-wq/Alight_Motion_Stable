@@ -583,6 +583,18 @@ Note: _PATCH_FOR_GITHUB_V12.zip is cumulative (all Build v5–v12 files, 31 entr
 Note: _PATCH_FOR_GITHUB_V13.zip is cumulative (all Build v5-v13 files; supersedes v12).
 
 ------------------------------------------------------------------------
+25. BUILD V14 PREP (OPTION 2: 2.5D CAMERA FOLLOW + OPTION 3 STEP 1 PROBE)
+------------------------------------------------------------------------
+- MotionTrack.kt / TrackActions.kt / TrackEditor.kt / strings.xml:
+  - Added "New Camera (2.5D)" target in Track Motion UI and allowed existing camera layers in trackTargets.
+  - Added trackCamera() and inverse camera.cpp:Look() keyframe solve in Scene.withTrack() for location X/Y/Z (clamped scale 0.25..4.0) and rotation Z (no scale keyframes on camera).
+  - Limit: 2.5D pan/zoom/roll follow only using existing 2D motion::Tracker, not true 3D depth parallax.
+- .github/workflows/probe-3d-tracker-deps.yml:
+  - Standalone manual workflow_dispatch job (build.yml untouched) that builds Eigen 3.4.0 + minimal static OpenCV 4.10.0 (core,imgproc,video,calib3d) for arm64-v8a and reports static library sizes.
+
+Note: _PATCH_FOR_GITHUB_V13.zip stays frozen for Option 1; _PATCH_FOR_GITHUB_V14_CAMERA_FOLLOW.zip adds Option 2 + Option 3 Step 1 on top.
+
+------------------------------------------------------------------------
 25. DOCUMENTATION UPDATED
 ------------------------------------------------------------------------
 - README.md : Updated "Alight_Motion_Stable Fork Changelog & Roadmap" with Build v13 updates.

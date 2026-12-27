@@ -66,11 +66,14 @@ fun EditorState.runTracking(context: Context, mode: TrackMode, scope: CoroutineS
             return
         }
         val chosen = mode.target?.let(document::layer)
+        val cameraOrigin = if (chosen == null && mode.createCamera) {
+            Place(document.width / 2f, document.height / 2f, 0f, 0f, 1f, 1f, 0f, -document.cameraZoom)
+        } else null
         mode.motion.clear()
         mode.motion[f0] = Sim()
         mode.apply = TrackApply(
             chosen?.id ?: Layer.newId(),
-            chosen?.let { document.place(it, document.frameStart(f0)) } ?: Place(anchor.x, anchor.y, 0f, 0f, 1f, 1f, 0f),
+            chosen?.let { document.place(it, document.frameStart(f0)) } ?: cameraOrigin ?: Place(anchor.x, anchor.y, 0f, 0f, 1f, 1f, 0f),
             mode.points.size > 1,
         )
     }
@@ -158,9 +161,15 @@ private fun EditorState.writeTrack(mode: TrackMode, video: Layer, apply: TrackAp
         var next = s
         if (next.layer(apply.targetId) == null) {
             if (mode.target != null) return@edit s
-            val name = AppText.get(R.string.model_layer_track)
-            val count = next.layers.count { it.kind == "nullobj" && it.label.startsWith("$name ") } + 1
-            next = next.add(trackNull(apply.targetId, video, Pt(apply.origin.x, apply.origin.y), "$name $count"))
+            if (mode.createCamera) {
+                val name = AppText.get(R.string.model_layer_camera)
+                val count = next.layers.count { it.kind == "camera" && it.label.startsWith("$name ") } + 1
+                next = next.add(trackCamera(apply.targetId, video, "$name $count", next.width, next.height, next.cameraZoom))
+            } else {
+                val name = AppText.get(R.string.model_layer_track)
+                val count = next.layers.count { it.kind == "nullobj" && it.label.startsWith("$name ") } + 1
+                next = next.add(trackNull(apply.targetId, video, Pt(apply.origin.x, apply.origin.y), "$name $count"))
+            }
         }
         next.withTrack(apply, mode.motion)
     }
