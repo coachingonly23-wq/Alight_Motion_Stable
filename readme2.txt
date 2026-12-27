@@ -593,6 +593,7 @@ Note: _PATCH_FOR_GITHUB_V13.zip is cumulative (all Build v5-v13 files; supersede
   - Standalone manual workflow_dispatch job (build.yml untouched) that builds Eigen 3.4.0 + minimal static OpenCV 4.10.0 (core,imgproc,video,calib3d) for arm64-v8a and reports static library sizes.
 
 Note: _PATCH_FOR_GITHUB_V13.zip stays frozen for Option 1; _PATCH_FOR_GITHUB_V14_CAMERA_FOLLOW.zip adds Option 2 + Option 3 Step 1 on top.
+CI fix: Fixed MoveTransformPanel.kt:372 PanelIcon package prefix (removed wrong app.absentmotion.ui.editor. prefix); synced all 11 new string keys to all 25 non-English shared/res/values-*/strings.xml files and tools/i18n_source.json.
 
 ------------------------------------------------------------------------
 25. DOCUMENTATION UPDATED

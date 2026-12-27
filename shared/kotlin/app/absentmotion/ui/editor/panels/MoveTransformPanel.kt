@@ -369,7 +369,7 @@ private fun PositionTab(state: EditorState, layer: Layer, onFlip: (() -> Unit)?,
                     .clickable(onClick = onFlip),
                 contentAlignment = Alignment.Center,
             ) {
-                app.absentmotion.ui.editor.PanelIcon(PanelIcons.TabPivot, Am.OnDark, size = 18.dp, description = stringResource(R.string.a11y_tab_pivot))
+                PanelIcon(PanelIcons.TabPivot, Am.OnDark, size = 18.dp, description = stringResource(R.string.a11y_tab_pivot))
             }
         }
         if (state.settings.showPositionPresets) {
