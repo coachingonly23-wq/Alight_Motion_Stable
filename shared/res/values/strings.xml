@@ -2522,6 +2522,8 @@
     <string name="settings_delete_proxies_title">Delete proxies?</string>
     <string name="settings_clear_preview_cache">Clear preview cache</string>
     <string name="settings_clear_preview_cache_title">Clear preview cache?</string>
+    <string name="settings_clean_unused_files">Clean unused AI files</string>
+    <string name="settings_clean_unused_files_title">Clean unused AI and media files?</string>
     <string name="menu_create_proxy">Create proxy</string>
     <string name="menu_remove_proxy">Remove proxy</string>
     <string name="menu_create_all_proxies">Create proxies for all videos</string>
@@ -3624,4 +3626,5 @@
     <string name="transform_show_z_2d">Show Z on 2D layers</string>
     <string name="transform_position_grid">Position grid</string>
     <string name="track_new_camera">New Camera (2.5D)</string>
+    <string name="track_center_lock">Center Lock (Subject)</string>
 </resources>

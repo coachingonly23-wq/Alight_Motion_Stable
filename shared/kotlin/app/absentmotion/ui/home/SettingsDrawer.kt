@@ -465,6 +465,8 @@ internal fun PreviewCopyRows(settings: AppSettings) {
     PreviewCopiesRow()
     Divider(16.dp)
     ClearPreviewCacheRow()
+    Divider(16.dp)
+    CleanUnusedFilesRow()
 }
 
 @Composable
@@ -610,6 +612,33 @@ private fun ClearPreviewCacheRow() {
                 scope.launch {
                     withContext(Dispatchers.IO) { app.absentmotion.editor.clearPreviewCache(context) }
                     bytes = withContext(Dispatchers.IO) { app.absentmotion.editor.previewCacheBytes(context) }
+                }
+            }
+        },
+        dismissButton = { DialogPill(stringResource(R.string.cancel), primary = false) { ask = false } },
+        containerColor = Am.Card,
+    )
+}
+
+@Composable
+private fun CleanUnusedFilesRow() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var cleaning by remember { mutableStateOf(false) }
+    var removed by remember { mutableStateOf<Int?>(null) }
+    var ask by remember { mutableStateOf(false) }
+    val detail = if (cleaning) "..." else removed?.toString().orEmpty()
+    ActionRow(stringResource(R.string.settings_clean_unused_files), detail, chevron = false) { if (!cleaning) ask = true }
+    if (ask) AppDialog(
+        onDismissRequest = { ask = false },
+        title = { Text(stringResource(R.string.settings_clean_unused_files_title), color = Am.Navy) },
+        confirmButton = {
+            DialogPill(stringResource(R.string.delete)) {
+                ask = false
+                cleaning = true
+                scope.launch {
+                    removed = app.absentmotion.library.sweepStorageNow(context)
+                    cleaning = false
                 }
             }
         },

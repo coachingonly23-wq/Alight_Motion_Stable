@@ -78,7 +78,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.runtime.rememberCoroutineScope
 import app.absentmotion.ai.AiAction
 import app.absentmotion.ai.reverseMark
 import app.absentmotion.ui.editor.effects.AiProgressDialog
@@ -170,8 +169,8 @@ fun LayerTools(state: EditorState, modifier: Modifier = Modifier, side: Boolean 
     var captions by remember(state.selectedId) { mutableStateOf(false) }
     var controls by remember(state.selectedId) { mutableStateOf(false) }
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val ai = remember(state, context, scope) { app.absentmotion.ai.AiTools(context.applicationContext, state, scope) }
+    val editorScope = LocalEditorScope.current
+    val ai = remember(state, context, editorScope) { app.absentmotion.ai.AiTools(context.applicationContext, state, editorScope) }
     if (captions) CaptionsSheet(state, clipId = state.selectedId) { captions = false }
     androidx.compose.runtime.LaunchedEffect(state.selectedId) { state.loopOpen = false }
     if (state.loopOpen) still?.let { LoopSheet(state, it) { state.loopOpen = false } }
@@ -261,7 +260,6 @@ fun LayerTools(state: EditorState, modifier: Modifier = Modifier, side: Boolean 
             }
         }
         val video = still?.mediaFill?.video == true
-        val editorScope = LocalEditorScope.current
         var shooting by remember { mutableStateOf(false) }
         val storage = app.absentmotion.platform.rememberStorageAccess()
         val outside = stringResource(R.string.screenshot_outside)
@@ -280,7 +278,7 @@ fun LayerTools(state: EditorState, modifier: Modifier = Modifier, side: Boolean 
             if (still?.canCrop == true) Tile(Crop) { state.openCrop() } else null,
             if (app.absentmotion.platform.PlatformFeatures.ai && still?.mediaFill != null) Tile(AiTools) { openEffectBrowser(state, "ai") } else null,
             if (app.absentmotion.platform.PlatformFeatures.ai && video) Tile(CaptionTools) { state.playing = false; captions = true } else null,
-            if (app.absentmotion.platform.PlatformFeatures.ai && video) Tile(RotoBrushTool, enabled = ai.running == null) { state.playing = false; ai.apply(AiAction.Video) } else null,
+            if (app.absentmotion.platform.PlatformFeatures.ai && video && AiAction.Video.offered) Tile(RotoBrushTool, enabled = ai.running == null) { state.playing = false; ai.apply(AiAction.Video) } else null,
             if (state.canMotionBlur && !app.absentmotion.editor.MultiSelect.active) Tile(MotionBlurTool, active = still?.hasMotionBlur == true) { state.toggleMotionBlur() } else null,
             if (app.absentmotion.platform.PlatformFeatures.ai && video) Tile(ReverseTool, enabled = ai.running == null, active = still.reverseMark != null) { state.playing = false; ai.apply(AiAction.Reverse) } else null,
             if (video) Tile(BeatMarkersTool) { state.playing = false; state.beatMarkersOpen = true } else null,
@@ -402,7 +400,7 @@ private fun openPresets(state: EditorState) {
     state.presetsOpen = true
 }
 
-private val ToolShape = RoundedCornerShape(4.dp)
+private val ToolShape = RoundedCornerShape(12.dp)
 private val Square = androidx.compose.foundation.shape.CornerSize(0.dp)
 private val ToolLabel get() = Am.OnDarkDim
 
@@ -451,6 +449,7 @@ private fun SmallTool(icon: ImageVector, description: String, modifier: Modifier
     Box(
         modifier.tutorialGuard().fillMaxHeight().pressScale(press, TilePress).then(if (enabled) Modifier else Modifier.dimmed()).clip(shape)
             .background(if (deskLayout && hovered) Am.Field else Am.Button)
+            .border(1.dp, Am.Line, shape)
             .then(if (deskLayout && enabled) Modifier.hoverable(press).pointerHoverIcon(PointerIcon.Hand) else Modifier)
             .then(if (enabled) Modifier.clickable(press, LocalIndication.current, onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center,
@@ -467,6 +466,7 @@ private fun ToolButton(tool: Tool, modifier: Modifier, enabled: Boolean = true, 
     Box(
         modifier.tutorialGuard().fillMaxHeight().pressScale(press, TilePress).then(if (enabled) Modifier else Modifier.dimmed()).clip(ToolShape)
             .background(if (deskLayout && hovered) Am.Field else Am.Button)
+            .border(1.dp, if (active) Am.Accent.copy(alpha = 0.55f) else Am.Line, ToolShape)
             .then(if (deskLayout && enabled) Modifier.hoverable(press).pointerHoverIcon(PointerIcon.Hand) else Modifier)
             .then(if (deskLayout && onLongClick != null) Modifier.pointerInput(onLongClick) {
                 awaitPointerEventScope {

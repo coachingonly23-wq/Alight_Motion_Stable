@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -87,6 +88,7 @@ import app.absentmotion.editor.clearSelection
 import app.absentmotion.editor.switchLayer
 import app.absentmotion.editor.viewedCamera
 import app.absentmotion.editor.MultiSelect
+import app.absentmotion.editor.chain
 import app.absentmotion.editor.place
 import app.absentmotion.editor.colliderOutline
 import app.absentmotion.model.effects
@@ -960,15 +962,89 @@ private fun ColliderOverlay(state: EditorState, scale: Float, offset: Offset) {
     }
 }
 
+private fun mat3Identity() = doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+
+private fun mat3Mul(a: DoubleArray, b: DoubleArray): DoubleArray = DoubleArray(9) { idx ->
+    val r = idx / 3
+    val c = idx % 3
+    a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c]
+}
+
+private fun mat3RotX(deg: Double): DoubleArray {
+    val rad = Math.toRadians(deg)
+    val c = kotlin.math.cos(rad)
+    val s = kotlin.math.sin(rad)
+    return doubleArrayOf(1.0, 0.0, 0.0, 0.0, c, -s, 0.0, s, c)
+}
+
+private fun mat3RotY(deg: Double): DoubleArray {
+    val rad = Math.toRadians(deg)
+    val c = kotlin.math.cos(rad)
+    val s = kotlin.math.sin(rad)
+    return doubleArrayOf(c, 0.0, s, 0.0, 1.0, 0.0, -s, 0.0, c)
+}
+
+private fun mat3RotZ(deg: Double): DoubleArray {
+    val rad = Math.toRadians(deg)
+    val c = kotlin.math.cos(rad)
+    val s = kotlin.math.sin(rad)
+    return doubleArrayOf(c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0)
+}
+
+private fun effectiveLightDirXy(scene: app.absentmotion.model.Scene, light: app.absentmotion.model.Layer, timeMs: Int): Pair<Float, Float> {
+    val chain = scene.chain(light).asReversed()
+    var curTilt = mat3Identity()
+    for (i in chain.indices) {
+        val node = chain[i].at(timeMs, scene.fps)
+        val tx = node.tilt[0].toDouble()
+        val ty = node.tilt[1].toDouble()
+        val ownTilt = if (tx != 0.0 || ty != 0.0) mat3Mul(mat3RotY(-ty), mat3RotX(-tx)) else mat3Identity()
+        val ownRot = -node.rotation.toDouble()
+        curTilt = if (i == 0) ownTilt else mat3Mul(mat3Mul(mat3RotZ(-ownRot), mat3Mul(curTilt, mat3RotZ(ownRot))), ownTilt)
+    }
+    val finalRot = -scene.place(light, timeMs).rot.toDouble()
+    val turn = mat3Mul(mat3RotZ(finalRot), curTilt)
+    return (-turn[2]).toFloat() to (-turn[5]).toFloat()
+}
+
+private data class CachedLight(
+    val id: Long,
+    val type: String,
+    val color: Int,
+    val intensity: Float,
+    val falloff: Float,
+    val dirX: Float,
+    val dirY: Float,
+)
+
 @Composable
 private fun LightOverlay(state: EditorState, scale: Float, offset: Offset) {
     if (!state.settings.showLightGizmos || state.playing) return
     val time = state.sampleMs
-    val lights = state.scene.layers.filter { it.kind == "light" && it.activeAt(time) }
+    val scene = state.scene
+    val lights = remember(scene.node, time) {
+        scene.layers.filter { it.kind == "light" && it.activeAt(time) }
+    }
     if (lights.isEmpty()) return
-    val ids = lights.map { it.id }
+    val ids = remember(lights) { lights.map { it.id } }
+    val cached = remember(lights, scene.node, time) {
+        lights.map { light ->
+            val sampled = light.at(time, scene.fps)
+            val type = light.node["type"] ?: "directional"
+            val dir = if (type == "ambient" || type == "point") 0f to 0f else effectiveLightDirXy(scene, light, time)
+            CachedLight(
+                id = light.id,
+                type = type,
+                color = app.absentmotion.model.parseColor(sampled.propText("color")) ?: 0xffffffff.toInt(),
+                intensity = (sampled.propText("intensity")?.toFloatOrNull() ?: 1f).coerceIn(0f, 4f),
+                falloff = (sampled.propText("falloff")?.toFloatOrNull() ?: 1f).coerceIn(0f, 100f),
+                dirX = dir.first,
+                dirY = dir.second,
+            )
+        }
+    }
     var matrices by remember(ids) { mutableStateOf<Map<Long, FloatArray>>(emptyMap()) }
-    LaunchedEffect(ids, state.scene.node, state.cameraMode) {
+    LaunchedEffect(ids, scene.node, state.cameraMode) {
         snapshotFlow { state.timeMs.takeUnless { state.playing } }.collectLatest { timeMs ->
             if (timeMs == null) return@collectLatest
             val next = LinkedHashMap<Long, FloatArray>(ids.size)
@@ -982,24 +1058,29 @@ private fun LightOverlay(state: EditorState, scale: Float, offset: Offset) {
     }
     val shown = matrices
     if (shown.isEmpty()) return
+    val density = LocalDensity.current
+    val dashed = remember(density) {
+        with(density) { androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())) }
+    }
+    val selectedId = state.selectedId
+    val curScale by rememberUpdatedState(scale)
+    val curScene by rememberUpdatedState(scene)
+    val touchPx = with(density) { 44.dp.roundToPx() }
+    val halfTouch = touchPx / 2
     Canvas(Modifier.fillMaxSize()) {
-        val selectedId = state.selectedId
         val stroke = 1.6.dp.toPx()
-        for (light in lights) {
+        for (light in cached) {
             val world = shown[light.id] ?: continue
             val projected = world.projected(Pt(0f, 0f)) ?: continue
             val at = Offset(projected.x * scale + offset.x, projected.y * scale + offset.y)
             if (!at.x.isFinite() || !at.y.isFinite()) continue
             val selected = light.id == selectedId
-            val type = light.node["type"] ?: "directional"
-            val rawColor = app.absentmotion.model.parseColor(light.propText("color")) ?: 0xffffffff.toInt()
-            val tint = Color(rawColor).copy(alpha = if (selected) 1f else 0.78f)
+            val tint = Color(light.color).copy(alpha = if (selected) 1f else 0.78f)
             val outline = if (selected) Am.Accent else Color.Black.copy(alpha = 0.65f)
-            val intensity = (light.propText("intensity")?.toFloatOrNull() ?: 1f).coerceIn(0f, 4f)
             val core = (if (selected) 6f else 4.5f).dp.toPx()
             val ring = (if (selected) 16f else 12f).dp.toPx()
             drawCircle(Color.Black.copy(alpha = 0.45f), ring + stroke, at, style = Stroke(stroke * 1.8f))
-            when (type) {
+            when (light.type) {
                 "ambient" -> {
                     drawCircle(tint, ring, at, style = Stroke(stroke))
                     drawCircle(outline, ring * 0.58f, at, style = Stroke(stroke))
@@ -1011,9 +1092,7 @@ private fun LightOverlay(state: EditorState, scale: Float, offset: Offset) {
                     }
                 }
                 "point" -> {
-                    val falloff = (light.propText("falloff")?.toFloatOrNull() ?: 1f).coerceIn(0f, 100f)
-                    val radiusScale = (1f + intensity * 0.35f) / (1f + falloff * 0.01f)
-                    val dashed = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))
+                    val radiusScale = (1f + light.intensity * 0.35f) / (1f + light.falloff * 0.01f)
                     drawCircle(tint.copy(alpha = 0.55f), (ring * 1.5f * radiusScale).coerceIn(ring, 56.dp.toPx()), at, style = Stroke(stroke, pathEffect = dashed))
                     drawCircle(outline, ring * 0.72f, at, style = Stroke(stroke))
                 }
@@ -1025,15 +1104,73 @@ private fun LightOverlay(state: EditorState, scale: Float, offset: Offset) {
                         val s = kotlin.math.sin(a).toFloat()
                         drawLine(tint, at + Offset(c, s) * (ring * 1.05f), at + Offset(c, s) * (ring * 1.38f), stroke, StrokeCap.Round)
                     }
-                    val rad = -light.rotation * (kotlin.math.PI / 180.0)
-                    val dir = Offset(kotlin.math.cos(rad).toFloat(), kotlin.math.sin(rad).toFloat())
-                    val tip = at + dir * (ring * 2.1f)
-                    drawLine(outline, at + dir * (ring * 0.5f), tip, stroke * 1.6f, StrokeCap.Round)
-                    drawLine(tint, at + dir * (ring * 0.5f), tip, stroke, StrokeCap.Round)
+                    val len = kotlin.math.hypot(light.dirX, light.dirY)
+                    if (len > 0.02f) {
+                        val dir = Offset(light.dirX / len, light.dirY / len)
+                        val tip = at + dir * (ring * (1.25f + 0.95f * len.coerceAtMost(1f)))
+                        drawLine(outline, at + dir * (ring * 0.5f), tip, stroke * 1.6f, StrokeCap.Round)
+                        drawLine(tint, at + dir * (ring * 0.5f), tip, stroke, StrokeCap.Round)
+                    } else {
+                        drawCircle(tint, ring * 0.38f, at, style = Stroke(stroke))
+                    }
                 }
             }
             drawCircle(tint, core, at)
             if (selected) drawCircle(Am.Accent, ring + 4.dp.toPx(), at, style = Stroke(1.5.dp.toPx()))
+        }
+    }
+    var draggingId by remember { mutableStateOf<Long?>(null) }
+    var dragOrigin by remember { mutableStateOf(Offset.Zero) }
+    for (light in cached) {
+        val world = shown[light.id] ?: continue
+        val projected = world.projected(Pt(0f, 0f)) ?: continue
+        val px = projected.x * scale + offset.x
+        val py = projected.y * scale + offset.y
+        if (!px.isFinite() || !py.isFinite()) continue
+        val anchorX = if (draggingId == light.id) dragOrigin.x else px
+        val anchorY = if (draggingId == light.id) dragOrigin.y else py
+        androidx.compose.runtime.key(light.id) {
+            val curPx by rememberUpdatedState(px)
+            val curPy by rememberUpdatedState(py)
+            Box(
+                Modifier.offset { androidx.compose.ui.unit.IntOffset(anchorX.roundToInt() - halfTouch, anchorY.roundToInt() - halfTouch) }
+                    .size(44.dp)
+                    .pointerInput(light.id, state) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            state.selectedId = light.id
+                            draggingId = light.id
+                            dragOrigin = Offset(curPx, curPy)
+                            val startTime = state.sampleMs
+                            val startWorld = curScene.layer(light.id)?.let { curScene.place(it, startTime) }
+                            var dragged = false
+                            val slop = viewConfiguration.touchSlop
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) break
+                                    val travel = change.position - down.position
+                                    if (!dragged && travel.getDistance() > slop) dragged = true
+                                    if (dragged && startWorld != null && curScale > 0f) {
+                                        change.consume()
+                                        val s = curScale
+                                        val nx = startWorld.x + travel.x / s
+                                        val ny = startWorld.y + travel.y / s
+                                        state.edit(key = "light-gizmo") { sc ->
+                                            val l = sc.layer(light.id) ?: return@edit sc
+                                            sc.update(light.id) { sc.withWorldLocation(l, startTime) { _, _ -> nx to ny } }
+                                        }
+                                    }
+                                }
+                            } finally {
+                                draggingId = null
+                                if (dragged) state.endGesture()
+                            }
+                        }
+                    },
+            )
         }
     }
 }

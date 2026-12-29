@@ -223,4 +223,23 @@ class MatteRefineTest {
         assertEquals(0x00112233, withMatte(0xFF112233.toInt(), 0))
         assertEquals(0x40112233, withMatte(0x80112233.toInt(), 128.toByte()))
     }
+
+    @Test fun excludeTapsRemovePartsWithOrWithoutKeepTaps() {
+        val a = art(
+            "##......##......##",
+            "##......##......##",
+        )
+        val (labels, count) = labels(a)
+        assertEquals(3, count)
+        assertEquals(
+            listOf(false, true, false, true),
+            pickedParts(labels, count, a.width, a.height, emptyList(), listOf(tap(a, 8, 0))).toList(),
+        )
+        assertEquals(
+            listOf(false, true, false, false),
+            pickedParts(labels, count, a.width, a.height, listOf(tap(a, 0, 0), tap(a, 8, 0)), listOf(tap(a, 8, 0))).toList(),
+        )
+        val follower = PartFollower(emptyList(), listOf(tap(a, 8, 0)))
+        assertEquals("##..............##\n##..............##", a.text(follower.next(a.alpha, a.width, a.height)))
+    }
 }

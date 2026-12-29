@@ -3667,6 +3667,8 @@
     <string name="model_layer_adjustment">Adjustment Layer</string>
     <string name="settings_clear_preview_cache">Clear preview cache</string>
     <string name="settings_clear_preview_cache_title">Clear preview cache?</string>
+    <string name="settings_clean_unused_files">Clean unused AI files</string>
+    <string name="settings_clean_unused_files_title">Clean unused AI and media files?</string>
     <string name="light_show_preview">Show in preview</string>
     <string name="light_center">Center light</string>
     <string name="light_3d_hint">Lights illuminate 3D models and 3D piece effects, not flat 2D layers.</string>
@@ -3678,4 +3680,5 @@
     <string name="transform_show_z_2d">Show Z on 2D layers</string>
     <string name="transform_position_grid">Position grid</string>
     <string name="track_new_camera">New Camera (2.5D)</string>
+    <string name="track_center_lock">Center Lock (Subject)</string>
 </resources>

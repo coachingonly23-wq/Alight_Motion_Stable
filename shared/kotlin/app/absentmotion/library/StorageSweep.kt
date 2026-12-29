@@ -9,8 +9,8 @@ import java.io.File
 import java.net.URI
 import java.net.URLDecoder
 
-internal fun sweepStorage(files: File, shared: List<File>, now: Long = System.currentTimeMillis()): Int {
-    fun old(f: File) = f.walkTopDown().all { now - it.lastModified() > StaleTempMs }
+internal fun sweepStorage(files: File, shared: List<File>, now: Long = System.currentTimeMillis(), minAgeMs: Long = StaleTempMs): Int {
+    fun old(f: File) = f.walkTopDown().all { now - it.lastModified() > minAgeMs }
     val projects = File(files, "projects")
     val versionsRoot = File(projects, "versions")
     val versions = ProjectVersions(versionsRoot, now = { now })
@@ -59,6 +59,23 @@ internal fun sweepStorage(files: File, shared: List<File>, now: Long = System.cu
     }
     return removed
 }
+
+suspend fun sweepStorageNow(context: Context): Int = withContext(Dispatchers.IO) {
+    val external = context.getExternalFilesDir(null)
+    val now = System.currentTimeMillis()
+    var removed = 0
+    runCatching {
+        external?.resolve("compress")?.listFiles()?.filter { now - it.lastModified() > ManualTempMs }?.forEach {
+            if (it.deleteRecursively()) removed++
+        }
+    }
+    removed + runCatching { sweepStorage(context.filesDir, listOfNotNull(external?.resolve("ai"), external?.resolve("gif")), now, minAgeMs = ManualTempMs) }
+        .onSuccess { Log.i("AMStore", "manual storage clean-up removed ${removed + it} unused files") }
+        .onFailure { Log.w("AMStore", "manual storage clean-up failed", it) }
+        .getOrDefault(0)
+}
+
+private const val ManualTempMs = 300_000L
 
 suspend fun sweepStorageDaily(context: Context) = withContext(Dispatchers.IO) {
     val stamp = File(context.noBackupFilesDir, "storage-sweep")

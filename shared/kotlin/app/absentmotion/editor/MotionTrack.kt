@@ -253,7 +253,7 @@ internal fun unwrapDegrees(values: List<Double>): List<Double> {
     return out
 }
 
-internal class TrackApply(val targetId: Long, val origin: Place, val rotateScale: Boolean)
+internal class TrackApply(val targetId: Long, val origin: Place, val rotateScale: Boolean, val centerLock: Boolean = false)
 
 internal const val LOCATION_TOLERANCE = 0.5f
 internal const val ROTATION_TOLERANCE = 0.1f
@@ -271,7 +271,12 @@ internal fun Scene.withTrack(apply: TrackApply, motion: Map<Int, Sim>): Scene {
         val s = motion.getValue(f)
         val o = apply.origin
         val at = s.map(Pt(o.x, o.y))
-        val world = if (isCamera) {
+        val world = if (isCamera && apply.centerLock) {
+            val sc = if (apply.rotateScale && s.scale.isFinite()) s.scale.coerceIn(0.25, 4.0) else 1.0
+            val deg = if (apply.rotateScale && turns[i].isFinite()) turns[i] else 0.0
+            val zBase = if (abs(o.z) > 1e-3f) o.z else -max(width, height) / tan(Math.toRadians(30.0)).toFloat() / 2f
+            Place(at.x, at.y, o.px, o.py, o.sx, o.sy, (o.rot + deg).toFloat(), (zBase * sc).toFloat())
+        } else if (isCamera) {
             val sc = if (apply.rotateScale && s.scale.isFinite()) s.scale.coerceIn(0.25, 4.0) else 1.0
             val deg = if (apply.rotateScale && turns[i].isFinite()) turns[i] else 0.0
             val dx = (at.x - o.x).toDouble()
@@ -341,6 +346,7 @@ class TrackMode(layerId: Long) : DrawingMode(layerId, created = false) {
     var range by mutableStateOf(TrackRange.Forward)
     var target by mutableStateOf<Long?>(null)
     var createCamera by mutableStateOf(false)
+    var centerLock by mutableStateOf(false)
     var running by mutableStateOf(false)
     var progress by mutableFloatStateOf(0f)
     var message by mutableStateOf("")

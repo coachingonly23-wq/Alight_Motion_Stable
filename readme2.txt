@@ -596,15 +596,44 @@ Note: _PATCH_FOR_GITHUB_V13.zip stays frozen for Option 1; _PATCH_FOR_GITHUB_V14
 CI fix: Fixed MoveTransformPanel.kt:372 PanelIcon package prefix (removed wrong app.absentmotion.ui.editor. prefix); synced all 11 new string keys to all 25 non-English shared/res/values-*/strings.xml files and tools/i18n_source.json.
 CI fix 2: Removed redundant .toFloat() on DrawScope size.width/size.height at AiBrowser.kt:348 (-Werror).
 Audit fixes: Fixed inverted LightOverlay directional rotation sign in Preview.kt:1028 (-light.rotation to match scene.cpp/camera.cpp); added NaN/Inf guards on s.scale and turns[i] in MotionTrack.kt:275-276; fixed hasDepth false positive on Z=0 2D location keyframes in MoveTransformPanel.kt:166.
+Audit fixes 2:
+- TrackActions.kt: auto-set ignoreCamera="true" on the tracked video layer when creating a New Camera (2.5D) so overlays and video stay aligned instead of double-moving.
+- Preview.kt (LightOverlay): evaluated animated color/intensity/falloff/tilt via light.at(time, fps) and projected the real 3D directional vector RotateZ(-placed.rot) * RotateY(-ty) * RotateX(-tx) * (0,0,-1) matching styles.cpp:264 and camera.cpp:206-207 (shows small center circle when tilt == 0 / facing Z).
+- LayerTools.kt: switched Roto Brush AiTools scope to LocalEditorScope.current so panel/layout changes do not cancel running jobs; guarded Roto Brush tile with AiAction.Video.offered.
+- AiBrowser.kt (RotoBrushPicker): stopped silently dropping earlier brush dots past MAX_ROTO_TAPS (24); kept only the All pill background highlighted when allOn is true while showing active brush text color.
+- MoveTransformPanel.kt: compared 3x3 position grid `here` indicator against world `state.scene.place(layer, state.sampleMs)` instead of local `at[0], at[1]`.
+- AiBrowser.kt (RotoBrushPicker): added Undo last dot button (reusing `R.string.draw_undo`) and live `count/24` badge on the canvas when active brush has dots.
+- Preview.kt (`effectiveLightDirXy`): accumulated parent chain tilt matching `styles.cpp:264,318` + `camera.cpp:206-207`.
+- MotionTrackTest.kt / MatteRefineTest.kt: added unit tests for 2.5D camera track (`trackCamera` + `withTrack`) and Roto Brush `exclude` taps.
+- .gitignore: added `/*.zip` so root patch zip archives do not get committed to Git.
+- Deleted stale `_PATCH_FOR_GITHUB_V14_CAMERA_FOLLOW.zip` from repo root.
+- StorageSweep.kt / SettingsDrawer.kt: added optional `minAgeMs` parameter to `sweepStorage()`, added `sweepStorageNow(context)`, and added manual "Clean unused AI files" row below "Clear preview cache" (with 2 new i18n keys synced across all 25 localized `strings.xml` files and `tools/i18n_source.json`).
+- Modernized UI theme & surfaces (zero extra GPU cost): refreshed `Palette.AbsentMotion` and `Palette.Dark` in `Am.kt` with sleek obsidian-slate editor surfaces, vibrant coral-orange accent, crisp light Home palette, rounded `12.dp` tool tiles with subtle `Am.Line` borders in `LayerTools.kt`, rounded `10.dp`/`12.dp` borders on `MoveTransformPanel.kt` pivot/grid controls, and polished `RotoBrushPicker` pills/frame in `AiBrowser.kt`.
+- iOS-style smoothness & optimization:
+  * `android/proguard-rules.pro`: removed `-dontoptimize` (kept `-dontobfuscate`) so R8 applies bytecode inlining, unboxing, and dead-code optimization for Compose/runtime speed and smaller DEX/RAM footprint (verified zero app-class reflection; only framework `AudioTrack.getLatency`).
+  * `Motion.kt`: upgraded to crisp exponential deceleration curve (`0.22, 1, 0.36, 1`) and snappier timings (`FastMs = 120`, `EnterMs = 180`, `ExitMs = 125`).
+  * `Preview.kt` (`LightOverlay`): hoisted `lights`, `ids`, `CachedLight` (animated color/intensity/falloff/3D dir), and `PathEffect.dashPathEffect` into `remember(...)` outside `Canvas` draw to eliminate per-frame GC allocations.
+- Center Lock-On Tracker + Interactive Light Gizmo + Hindi i18n:
+  * `MotionTrack.kt` / `TrackActions.kt` / `TrackEditor.kt`: added `New Camera (Center Lock)` mode (`centerLock = true`) that pins the tracked subject (or midpoint of 2 points) to screen center while moving/counter-rotating/counter-scaling the rest of the screen via `camera.cpp:Look()` (`eye = at`, `rot = o.rot + deg`, `z = zBase * sc`; keeps `ignoreCamera` OFF on the video).
+  * `Preview.kt` (`LightOverlay`): added per-gizmo `44.dp` interactive touch targets for tap-to-select and drag-to-move without blocking preview gestures elsewhere.
+  * `shared/res/values-hi/strings.xml`: translated all 18 fork string keys into Hindi; synced `track_center_lock` across all 26 `strings.xml` files and `tools/i18n_source.json`.
+  * `MotionTrackTest.kt`: added `centerLockCameraPinsOffCenterSubjectAtScreenCenter()` test.
+- Deep C++/JNI/Security/Concurrency Audit fixes:
+  * `shared/cpp/gl_yuv.cpp`: moved `waitFence()` before `glBindTexture(GL_TEXTURE_EXTERNAL_OES, fExternal)` / `fTargetTexture()` so the shared external texture is never rebound while the previous async `glDrawArrays` is still sampling it.
+  * `shared/cpp/jni.cpp`: added null guards for `engine`, `target`, `buffer`, `uri`, `frames`, `pts`, `mosh`, `tags`, and `params` in `interpolationParams`, `nativeInterpolateVideo`, `nativeMoshStart`, `nativeMoshFrame`, `nativeSetTrailBudget`, `nativeVideoTrail`, `nativeVideoTrailFrame`, `nativeRenderFrame`, `nativeRenderBuffer`, `nativeReleaseBuffers`, and `nativeTrim`.
+  * `shared/cpp/engine.cpp`: replaced `video.frames[a]`/`[b]` with `find()` + null checks in `flowFor()` to avoid inserting null entries or null dereferencing.
+  * `shared/cpp/jni.cpp`: added remaining null guards (`engine`, `target`, `name`, `uri`, `xml`, `guides`, `us`, `scene`, `data`, `text`) across all JNI entrypoints (`nativeRenderScene` through `nativeSetModel`).
+  * `android/src/main/AndroidManifest.xml`: unregistered dead auto-updater components (`UpdateReceiver`, `UpdatedReceiver`, `UpdateService`) to eliminate unused `MY_PACKAGE_REPLACED` wakeup and shrink attack surface.
+  * Verified `android/src/compat/res/xml/backup_rules.xml` already matches `data_extraction_rules.xml` excludes.
 
 ------------------------------------------------------------------------
-25. DOCUMENTATION UPDATED
+26. DOCUMENTATION UPDATED
 ------------------------------------------------------------------------
 - README.md : Updated "Alight_Motion_Stable Fork Changelog & Roadmap" with Build v13 updates.
-- readme2.txt : Updated this detailed line-by-line change log file.
+- readme2.txt : Updated this detailed line-by-line change log file (including Build v14 prep and Audit fixes 2).
 
 ------------------------------------------------------------------------
-25. NEXT PLANNED STEPS
+27. NEXT PLANNED STEPS
 ------------------------------------------------------------------------
 - Upload/push this repository to GitHub as Alight_Motion_Stable (remember to check/fork FFamp submodule!).
 - Run GitHub Actions workflow: build (compat-apk + verify).

@@ -296,27 +296,32 @@ private fun RotoBrushPicker(
         if (!box.contains(at)) return
         val uv = viewToFrame((at.x - box.left) / box.width, (at.y - box.top) / box.height, turn)
         val list = if (latestMode) latestKeep else latestExclude
+        if (list.size >= MAX_ROTO_TAPS) return
         val tooClose = list.lastOrNull()?.let { (u, v) -> kotlin.math.hypot(uv.first - u, uv.second - v) < 0.055f } == true
         if (tooClose) return
-        val next = (list + uv).takeLast(MAX_ROTO_TAPS)
+        val next = list + uv
         if (latestMode) onKeep(next) else onExclude(next)
     }
     Column(Modifier.padding(top = 10.dp)) {
-        Row(Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(6.dp)).background(Am.PanelInset).padding(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        val barShape = RoundedCornerShape(10.dp)
+        val pillShape = RoundedCornerShape(8.dp)
+        Row(Modifier.fillMaxWidth().height(36.dp).clip(barShape).background(Am.PanelInset).border(1.dp, Am.Line, barShape).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             val allOn = keep.isEmpty() && exclude.isEmpty()
-            Box(Modifier.weight(0.9f).fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(if (allOn) Am.FieldHi else Color.Transparent)
+            val keepActive = !allOn && keepMode
+            val removeActive = !allOn && !keepMode
+            Box(Modifier.weight(0.9f).fillMaxHeight().clip(pillShape).background(if (allOn) Am.FieldHi else Color.Transparent)
                 .clickable { onKeep(emptyList()); onExclude(emptyList()) }, Alignment.Center) {
                 Text(stringResource(R.string.subject_keep_all), color = if (allOn) Am.Accent else Am.OnDark, fontSize = 12.sp, maxLines = 1)
             }
-            Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(if (keepMode && keep.isNotEmpty()) Color(0xFF2E7D32).copy(alpha = 0.45f) else if (keepMode) Am.FieldHi else Color.Transparent)
+            Box(Modifier.weight(1f).fillMaxHeight().clip(pillShape).background(if (keepActive && keep.isNotEmpty()) Color(0xFF2E7D32).copy(alpha = 0.45f) else if (keepActive) Am.FieldHi else Color.Transparent)
                 .clickable { onMode(true) }, Alignment.Center) {
                 Text(stringResource(R.string.roto_brush_keep), color = if (keepMode) Color(0xFF81C784) else Am.OnDark, fontSize = 12.sp, maxLines = 1)
             }
-            Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(if (!keepMode && exclude.isNotEmpty()) Color(0xFFC62828).copy(alpha = 0.45f) else if (!keepMode) Am.FieldHi else Color.Transparent)
+            Box(Modifier.weight(1f).fillMaxHeight().clip(pillShape).background(if (removeActive && exclude.isNotEmpty()) Color(0xFFC62828).copy(alpha = 0.45f) else if (removeActive) Am.FieldHi else Color.Transparent)
                 .clickable { onMode(false) }, Alignment.Center) {
                 Text(stringResource(R.string.roto_brush_remove), color = if (!keepMode) Color(0xFFEF9A9A) else Am.OnDark, fontSize = 12.sp, maxLines = 1)
             }
-            Box(Modifier.weight(0.8f).fillMaxHeight().clip(RoundedCornerShape(5.dp))
+            Box(Modifier.weight(0.8f).fillMaxHeight().clip(pillShape)
                 .clickable(enabled = !allOn) {
                     onKeep(emptyList())
                     onExclude(emptyList())
@@ -324,7 +329,8 @@ private fun RotoBrushPicker(
                 Text(stringResource(R.string.roto_brush_clear), color = if (allOn) Am.Caption else Am.OnDark, fontSize = 11.sp, maxLines = 1)
             }
         }
-        Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(190.dp).clip(RoundedCornerShape(6.dp)).background(Am.PanelInset), Alignment.Center) {
+        val frameShape = RoundedCornerShape(12.dp)
+        Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(190.dp).clip(frameShape).background(Am.PanelInset).border(1.dp, Am.Line, frameShape), Alignment.Center) {
             if (picture == null) Text(stringResource(R.string.about_loading), color = Am.Caption, fontSize = 12.sp)
             else Canvas(
                 Modifier.fillMaxSize()
@@ -360,6 +366,29 @@ private fun RotoBrushPicker(
                     val at = Offset(box.left + x * box.width, box.top + y * box.height)
                     drawCircle(Color(0xFFEF5350).copy(alpha = 0.5f), r, at)
                     drawCircle(Color(0xFFFFCDD2), 2.5.dp.toPx(), at)
+                }
+            }
+            val activeList = if (keepMode) keep else exclude
+            if (activeList.isNotEmpty()) {
+                Box(
+                    Modifier.align(Alignment.BottomStart).padding(6.dp).height(24.dp).clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = 0.65f))
+                        .clickable { if (keepMode) onKeep(keep.dropLast(1)) else onExclude(exclude.dropLast(1)) }
+                        .padding(horizontal = 10.dp),
+                    Alignment.Center,
+                ) {
+                    Text(stringResource(R.string.draw_undo), color = Color.White, fontSize = 11.sp, maxLines = 1)
+                }
+                Box(
+                    Modifier.align(Alignment.BottomEnd).padding(6.dp).height(24.dp).clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = 0.65f)).padding(horizontal = 9.dp),
+                    Alignment.Center,
+                ) {
+                    Text(
+                        "${activeList.size}/$MAX_ROTO_TAPS",
+                        color = if (activeList.size >= MAX_ROTO_TAPS) Am.Warning else Color.White,
+                        fontSize = 11.sp, maxLines = 1,
+                    )
                 }
             }
         }

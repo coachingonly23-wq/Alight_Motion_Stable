@@ -325,6 +325,7 @@ sk_sp<SkImage> GlYuv::convert(GrDirectContext* context, AHardwareBuffer* buffer,
             glDeleteTextures(1, &fExternal);
             glGenTextures(1, &fExternal);
         }
+        this->waitFence();
         glBindTexture(GL_TEXTURE_EXTERNAL_OES, fExternal);
         for (int i = 0; i < 16 && glGetError() != GL_NO_ERROR; ++i) {}
         fTargetTexture(GL_TEXTURE_EXTERNAL_OES, gFrameDebug.poison & 16 ? EGL_NO_IMAGE_KHR : (GLeglImageOES)image);
@@ -345,7 +346,6 @@ sk_sp<SkImage> GlYuv::convert(GrDirectContext* context, AHardwareBuffer* buffer,
             glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_DIVISOR, &gFrameDebug.divisor);
         }
         if (drawn) {
-            this->waitFence();
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         }
         glDisableVertexAttribArray(0);

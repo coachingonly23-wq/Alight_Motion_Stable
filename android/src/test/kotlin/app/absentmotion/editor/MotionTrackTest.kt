@@ -252,4 +252,51 @@ class MotionTrackTest {
         assertTrue(keys.any { abs(it.t - 0.9f) < 1e-6f })
         assertTrue(keys.none { abs(it.t - 0.1f) < 1e-6f })
     }
+
+    @Test fun aNewCameraFollowsTrackWithInverseLocationZoomAndRollWithoutScaleKeys() {
+        val s = scene(video())
+        val layer = s.layer(1)!!
+        val zoom = 1662.7688f
+        val origin = Place(s.width / 2f, s.height / 2f, 0f, 0f, 1f, 1f, 0f, -zoom)
+        val cam = trackCamera(9, layer, "Camera 1", s.width, s.height, zoom)
+        val withCam = s.add(cam)
+        val rad = Math.toRadians(90.0)
+        val motion = mapOf(
+            0 to Sim(),
+            10 to Sim(a = 2.0 * cos(rad), b = 2.0 * sin(rad), tx = 540.0 - 2.0 * (540.0 * cos(rad) - 960.0 * sin(rad)) + 100.0, ty = 960.0 - 2.0 * (540.0 * sin(rad) + 960.0 * cos(rad))),
+        )
+        val out = withCam.withTrack(TrackApply(9, origin, rotateScale = true), motion)
+        val t10 = out.place(out.layer(9)!!, s.frameStart(10))
+        assertEquals(origin.z / 2f, t10.z, 1f)
+        assertEquals(-90f, t10.rot, 0.2f)
+        assertNull(out.layer(9)!!.node.child("transform")!!.child("scale"))
+        assertTrue(out.trackTargets(layer).any { it.id == 9L })
+    }
+
+    @Test fun centerLockCameraPinsOffCenterSubjectAtScreenCenter() {
+        val s = scene(video())
+        val layer = s.layer(1)!!
+        val zoom = 1662.7688f
+        val anchor = Pt(300f, 700f)
+        val origin = Place(anchor.x, anchor.y, 0f, 0f, 1f, 1f, 0f, -zoom)
+        val withCam = s.add(trackCamera(10, layer, "Camera 1", s.width, s.height, zoom))
+        val rad = Math.toRadians(30.0)
+        val motion = mapOf(
+            0 to Sim(),
+            10 to Sim(
+                a = 1.5 * cos(rad),
+                b = 1.5 * sin(rad),
+                tx = 750.0 - 1.5 * (anchor.x * cos(rad) - anchor.y * sin(rad)),
+                ty = 1100.0 - 1.5 * (anchor.x * sin(rad) + anchor.y * cos(rad)),
+            ),
+        )
+        val out = withCam.withTrack(TrackApply(10, origin, rotateScale = true, centerLock = true), motion)
+        val t0 = out.place(out.layer(10)!!, s.frameStart(0))
+        val t10 = out.place(out.layer(10)!!, s.frameStart(10))
+        near(anchor, Pt(t0.x, t0.y), 0.75f)
+        near(Pt(750f, 1100f), Pt(t10.x, t10.y), 0.75f)
+        assertEquals(origin.z * 1.5f, t10.z, 1.5f)
+        assertEquals(30f, t10.rot, 0.2f)
+        assertNull(out.layer(10)!!.node.child("transform")!!.child("scale"))
+    }
 }

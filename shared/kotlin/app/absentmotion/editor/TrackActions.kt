@@ -60,14 +60,18 @@ fun EditorState.runTracking(context: Context, mode: TrackMode, scope: CoroutineS
     }
     if (!continuing) {
         val f0 = runs.first().frames.first()
-        val anchor = document.videoToScene(video, f0, width, height)?.map(mode.points.first())
+        val picked = if (mode.centerLock && mode.points.size >= 2) {
+            Pt(mode.points.map { it.x }.average().toFloat(), mode.points.map { it.y }.average().toFloat())
+        } else mode.points.first()
+        val anchor = document.videoToScene(video, f0, width, height)?.map(picked)
         if (anchor == null) {
             mode.message = AppText.get(R.string.track_motion_no_area)
             return
         }
         val chosen = mode.target?.let(document::layer)
         val cameraOrigin = if (chosen == null && mode.createCamera) {
-            Place(document.width / 2f, document.height / 2f, 0f, 0f, 1f, 1f, 0f, -document.cameraZoom)
+            if (mode.centerLock) Place(anchor.x, anchor.y, 0f, 0f, 1f, 1f, 0f, -document.cameraZoom)
+            else Place(document.width / 2f, document.height / 2f, 0f, 0f, 1f, 1f, 0f, -document.cameraZoom)
         } else null
         mode.motion.clear()
         mode.motion[f0] = Sim()
@@ -75,6 +79,7 @@ fun EditorState.runTracking(context: Context, mode: TrackMode, scope: CoroutineS
             chosen?.id ?: Layer.newId(),
             chosen?.let { document.place(it, document.frameStart(f0)) } ?: cameraOrigin ?: Place(anchor.x, anchor.y, 0f, 0f, 1f, 1f, 0f),
             mode.points.size > 1,
+            centerLock = chosen == null && mode.createCamera && mode.centerLock,
         )
     }
     val apply = mode.apply ?: return
@@ -165,6 +170,7 @@ private fun EditorState.writeTrack(mode: TrackMode, video: Layer, apply: TrackAp
                 val name = AppText.get(R.string.model_layer_camera)
                 val count = next.layers.count { it.kind == "camera" && it.label.startsWith("$name ") } + 1
                 next = next.add(trackCamera(apply.targetId, video, "$name $count", next.width, next.height, next.cameraZoom))
+                    .update(video.id) { it.copy(node = it.node.with("ignoreCamera", if (mode.centerLock) null else "true")) }
             } else {
                 val name = AppText.get(R.string.model_layer_track)
                 val count = next.layers.count { it.kind == "nullobj" && it.label.startsWith("$name ") } + 1

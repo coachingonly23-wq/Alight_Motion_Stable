@@ -1259,8 +1259,11 @@ sk_sp<SkImage> EngineImpl::flowFor(VideoFrames& video, int64_t a, int64_t b, con
     }
     auto cached = video.flows.find({a, b});
     if (cached != video.flows.end()) return cached->second;
+    auto itA = video.frames.find(a);
+    auto itB = video.frames.find(b);
+    if (itA == video.frames.end() || itB == video.frames.end() || !itA->second || !itB->second) return nullptr;
     FlowStats stats;
-    auto flow = EstimateFlow(this->gpuContext(), video.frames[a], video.frames[b], params, &stats);
+    auto flow = EstimateFlow(this->gpuContext(), itA->second, itB->second, params, &stats);
     if (!flow) return nullptr;
     const size_t maxFlows = LowMemoryDevice() ? 6u : 16u;
     while (video.flows.size() >= maxFlows) {
@@ -1281,7 +1284,7 @@ sk_sp<SkImage> EngineImpl::flowFor(VideoFrames& video, int64_t a, int64_t b, con
     __android_log_print(ANDROID_LOG_INFO, "AMInterp",
                         "flow a=%" PRId64 " b=%" PRId64 " size=%dx%d field=%dx%d levels=%d fuse=%d passes=%d recordings=1 estimate=%.2f "
                         "held=%.1fMB cache=%.1fMB",
-                        a, b, video.frames[a]->width(), video.frames[a]->height(), flow->width(), flow->height(), stats.levels,
+                        a, b, itA->second->width(), itA->second->height(), flow->width(), flow->height(), stats.levels,
                         params.fuse, stats.passes, stats.ms, this->heldMegabytes(), fRecorder ? fRecorder->currentBudgetedBytes() / 1048576.0 : 0.0);
     return flow;
 }

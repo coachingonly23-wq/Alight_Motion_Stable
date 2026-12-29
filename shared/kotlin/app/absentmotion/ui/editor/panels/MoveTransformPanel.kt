@@ -6,6 +6,7 @@ import app.absentmotion.ui.theme.pressShape
 import app.absentmotion.ui.editor.deskSp
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -366,8 +368,10 @@ private fun PositionTab(state: EditorState, layer: Layer, onFlip: (() -> Unit)?,
             }
         }
         if (onFlip != null) {
+            val pivotShape = RoundedCornerShape(10.dp)
             Box(
-                Modifier.align(Alignment.BottomStart).padding(12.dp).size(34.dp).clip(PanelShape).background(Am.Field)
+                Modifier.align(Alignment.BottomStart).padding(12.dp).size(36.dp).clip(pivotShape).background(Am.Field)
+                    .border(1.dp, Am.Line, pivotShape)
                     .clickable(onClick = onFlip),
                 contentAlignment = Alignment.Center,
             ) {
@@ -375,17 +379,21 @@ private fun PositionTab(state: EditorState, layer: Layer, onFlip: (() -> Unit)?,
             }
         }
         if (state.settings.showPositionPresets) {
+            val gridBtnShape = RoundedCornerShape(10.dp)
             Column(Modifier.align(Alignment.BottomEnd).padding(12.dp), horizontalAlignment = Alignment.End) {
                 if (posGridOpen) {
-                    Column(Modifier.padding(bottom = 6.dp).clip(PanelShape).background(Am.Field).padding(4.dp)) {
+                    val worldAt = state.scene.place(layer, state.sampleMs)
+                    val gridPopupShape = RoundedCornerShape(12.dp)
+                    Column(Modifier.padding(bottom = 6.dp).clip(gridPopupShape).background(Am.Field).border(1.dp, Am.Line, gridPopupShape).padding(5.dp)) {
                         for (row in 0..2) {
                             Row {
                                 for (col in 0..2) {
                                     val tx = state.scene.width * col / 2f
                                     val ty = state.scene.height * row / 2f
-                                    val here = abs(at[0] - tx) < 1f && abs(at[1] - ty) < 1f
+                                    val here = abs(worldAt.x - tx) < 1f && abs(worldAt.y - ty) < 1f
+                                    val dotShape = RoundedCornerShape(6.dp)
                                     Box(
-                                        Modifier.size(28.dp).padding(2.dp).clip(PanelShape)
+                                        Modifier.size(28.dp).padding(2.dp).clip(dotShape)
                                             .background(if (here) PanelDark else Am.PanelInset)
                                             .clickable {
                                                 state.editSelected { l -> state.scene.withWorldLocation(l, state.sampleMs) { _, _ -> tx to ty } }
@@ -400,7 +408,8 @@ private fun PositionTab(state: EditorState, layer: Layer, onFlip: (() -> Unit)?,
                     }
                 }
                 Box(
-                    Modifier.size(34.dp).clip(PanelShape).background(if (posGridOpen) PanelDark else Am.Field)
+                    Modifier.size(36.dp).clip(gridBtnShape).background(if (posGridOpen) PanelDark else Am.Field)
+                        .border(1.dp, if (posGridOpen) Am.Accent.copy(alpha = 0.55f) else Am.Line, gridBtnShape)
                         .clickable { posGridOpen = !posGridOpen },
                     contentAlignment = Alignment.Center,
                 ) {

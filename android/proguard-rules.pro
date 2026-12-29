@@ -1,5 +1,4 @@
 -dontobfuscate
--dontoptimize
 -keepclasseswithmembers class * {
     native <methods>;
 }
